@@ -953,6 +953,7 @@ class EarthRescueView(context: Context) : View(context) {
                 p.color=Color.rgb(42,34,65); c.drawRect(x-11f,y-4f,x-5f,y,p); c.drawRect(x+5f,y-4f,x+11f,y,p)
             }
             EnemyType.FLYER, EnemyType.FLYING_SHOOTER -> Unit
+            else -> Unit // Chapter bosses are drawn in the dedicated branch above.
         }
     }
     private fun drawHeart(c:Canvas,x:Float,y:Float,size:Float) {
