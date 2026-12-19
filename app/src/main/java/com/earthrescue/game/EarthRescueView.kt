@@ -232,7 +232,7 @@ class EarthRescueView(context: Context) : View(context) {
     private fun ensureMusic() {
         val nextMode = when {
             screen != Screen.PLAY -> "menu"
-            !endlessMode && enemies.any { it.alive && isBoss(it.type) } -> "boss"
+            !endlessMode && enemies.any { it.alive && isBoss(it.type) && abs(it.x-px)<900f } -> "boss"
             else -> "game"
         }
         if(musicReady && musicMode==nextMode) {
