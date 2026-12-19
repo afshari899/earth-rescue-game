@@ -183,6 +183,13 @@ class EarthRescueView(context: Context) : View(context) {
         px=100f; py=sh*.4f; vx=0f; vy=0f; camera=0f; grounded=false; shield=0f; invulnerable=1.5f; elapsed=0f; shootCooldown=1.2f
         safeX=px
         safeY=(platforms.firstOrNull { px>=it.x && px<=it.x+it.width }?.y ?: sh*.77f)-17f
+        if(level==1) {
+            missionMessage="آموزش: برای رد شدن از چاله، دکمهٔ پرش را بزن!"
+            missionMessageTime=5f
+        } else if(level==2) {
+            missionMessage="این مرحله کمی سخت‌تر است؛ مراقب دشمن باش!"
+            missionMessageTime=3.5f
+        }
     }
 
     private fun makeEnemy(x: Float, floorY: Float, direction: Float, type: EnemyType): Enemy {
