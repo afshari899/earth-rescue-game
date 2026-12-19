@@ -29,6 +29,7 @@ class EarthRescueView(context: Context) : View(context) {
     private var screen = Screen.MENU
     private var musicTrack: AudioTrack? = null
     private var musicReady = false
+    private var musicMode = ""
     private var endlessMode = false
     private var endlessSegments = 0
     private var endlessScoreRemainder = 0f
@@ -229,15 +230,29 @@ class EarthRescueView(context: Context) : View(context) {
     }
 
     private fun ensureMusic() {
-        if(musicReady) {
+        val nextMode = when {
+            screen != Screen.PLAY -> "menu"
+            !endlessMode && enemies.any { it.alive && isBoss(it.type) } -> "boss"
+            else -> "game"
+        }
+        if(musicReady && musicMode==nextMode) {
             if(musicTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) runCatching { musicTrack?.play() }
             return
         }
+        stopMusic()
         runCatching {
             val sampleRate=22050
             val noteLength=sampleRate/4
-            val melody=intArrayOf(523,659,784,659,587,698,880,698,523,659,784,988,880,784,659,587,523,587,659,784,659,587,523,440,494,587,659,784,880,784,659,587)
-            val bass=intArrayOf(131,131,165,165,147,147,196,196,110,110,147,147,123,123,165,165)
+            val melody=when(nextMode) {
+                "menu" -> intArrayOf(523,659,784,659,587,698,880,698,523,659,784,988,880,784,659,587,523,587,659,784,659,587,523,440,494,587,659,784,880,784,659,587)
+                "boss" -> intArrayOf(196,247,294,370,330,294,247,220,196,294,370,440,392,370,330,294,220,262,330,392,370,330,294,247,196,247,294,392,440,392,330,294)
+                else -> intArrayOf(392,494,587,659,587,494,440,523,659,784,659,587,494,587,698,784,698,587,523,440,494,587,659,587,523,440,392,494,587,698,659,494)
+            }
+            val bass=when(nextMode) {
+                "menu" -> intArrayOf(131,131,165,165,147,147,196,196,110,110,147,147,123,123,165,165)
+                "boss" -> intArrayOf(98,98,123,123,110,110,147,147,82,82,110,110,98,98,123,123)
+                else -> intArrayOf(98,98,123,123,110,110,147,147,87,87,110,110,98,98,131,131)
+            }
             val pcm=ShortArray(noteLength*melody.size)
             for(i in pcm.indices) {
                 val step=i/noteLength
@@ -245,7 +260,8 @@ class EarthRescueView(context: Context) : View(context) {
                 val note=melody[step].toDouble()
                 val bassNote=bass[(step/2)%bass.size].toDouble()
                 val edge=min(local/.012f,(.25f-local)/.012f).coerceIn(0f,1f)
-                val melodyWave=sin(2.0*PI*note*local)*.72+sin(4.0*PI*note*local)*.14
+                val harmonics=if(nextMode=="boss") .24 else .14
+                val melodyWave=sin(2.0*PI*note*local)*.72+sin(4.0*PI*note*local)*harmonics
                 val bassWave=sin(2.0*PI*bassNote*(i.toDouble()/sampleRate))*.34
                 val sample=(melodyWave+bassWave)*edge*3600.0
                 pcm[i]=sample.toInt().coerceIn(-32768,32767).toShort()
@@ -253,9 +269,10 @@ class EarthRescueView(context: Context) : View(context) {
             val track=AudioTrack(AudioManager.STREAM_MUSIC,sampleRate,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT,pcm.size*2,AudioTrack.MODE_STATIC)
             track.write(pcm,0,pcm.size)
             track.setLoopPoints(0,pcm.size,-1)
-            track.setVolume(0.24f)
+            track.setVolume(if(nextMode=="boss") 0.22f else if(nextMode=="menu") 0.18f else 0.24f)
             musicTrack=track
             musicReady=true
+            musicMode=nextMode
             track.play()
         }
     }
@@ -265,6 +282,7 @@ class EarthRescueView(context: Context) : View(context) {
         runCatching { musicTrack?.release() }
         musicTrack=null
         musicReady=false
+        musicMode=""
     }
 
     private fun buyOrSelectSkin(index: Int) {
@@ -299,7 +317,7 @@ class EarthRescueView(context: Context) : View(context) {
 
     private fun makeLevel(n: Int) {
         platforms.clear(); pickups.clear(); enemies.clear(); enemyBullets.clear(); bullets.clear(); particles.clear()
-        level=n.coerceIn(1,25); worldWidth=6200f+(level-1)*210f
+        level=n.coerceIn(1,25); worldWidth=6900f+(level-1)*230f
         crystals=0; targetCrystals=0; missionMessage=""; missionMessageTime=0f
         var endX=0f
         var previousY=sh*.78f
@@ -591,16 +609,16 @@ class EarthRescueView(context: Context) : View(context) {
                         EnemyType.FOREST_BOSS, EnemyType.DESERT_BOSS, EnemyType.ICE_BOSS, EnemyType.CITY_BOSS, EnemyType.SKY_BOSS -> 62f+level*2f
                         else -> 100f+level*7f
                     }*difficulty
-                    if(e.type==EnemyType.WALKER || e.type==EnemyType.DRONE || e.type==EnemyType.SENTINEL || isBoss(e.type)) {
-                        if(abs(px-e.x)<650f) e.direction=if(px<e.x) -1f else 1f
-                    }
                     e.x=(e.x+e.direction*chaseSpeed*dt).coerceIn(minX,maxX)
                     if(e.x<=minX+1f || e.x>=maxX-1f) e.direction*=-1f
                     e.y=platform.y
                 } else if(e.flying) {
                     val flySpeed=(145f+level*5f)*(if(endlessMode) endlessDifficulty() else 1f)
-                    if(abs(px-e.x)<720f) e.direction=if(px<e.x) -1f else 1f
-                    e.x+=e.direction*flySpeed*dt
+                    val nearby=platforms.minByOrNull { abs((it.x+it.width*.5f)-e.x) }
+                    val patrolMin=nearby?.let { it.x+32f } ?: (e.x-180f)
+                    val patrolMax=nearby?.let { it.x+it.width-32f } ?: (e.x+180f)
+                    e.x=(e.x+e.direction*flySpeed*dt).coerceIn(patrolMin,patrolMax)
+                    if(e.x<=patrolMin+1f || e.x>=patrolMax-1f) e.direction*=-1f
                     e.y=e.flightBaseY+sin(elapsed*3.2f+e.x*.012f)*26f
                 } else {
                     e.direction*=-1f
@@ -974,6 +992,7 @@ class EarthRescueView(context: Context) : View(context) {
         round(c,RectF(12f,12f,sw*.36f,62f),18f,Color.argb(180,12,30,51))
         text(c,if(endlessMode) "بی‌پایان • $score" else "مرحله $level • $score",sw*.19f,44f,18f)
         text(c,if(endlessMode) "رکورد: $endlessBest" else "بلور: $crystals/$targetCrystals",sw*.50f,43f,15f,Color.CYAN)
+        if(!endlessMode) drawMiniMap(c)
         if(missionMessageTime>0f) text(c,missionMessage,sw*.5f,sh*.16f,18f,Color.rgb(190,255,225))
         text(c,"● ".repeat(lives),sw*.72f,43f,20f,Color.rgb(255,95,117))
         val home=RectF(sw*.80f,12f,sw*.89f,62f)
@@ -984,6 +1003,32 @@ class EarthRescueView(context: Context) : View(context) {
         round(c,pause,15f,Color.argb(180,12,30,51))
         text(c,"Ⅱ",pause.centerX(),44f,21f)
         buttons["pause"]=pause
+    }
+
+    private fun drawMiniMap(c:Canvas) {
+        val left=sw*.24f
+        val right=sw*.76f
+        val top=70f
+        val bottom=88f
+        round(c,RectF(left-8f,top-8f,right+8f,bottom+8f),10f,Color.argb(150,8,24,42))
+        val mid=(top+bottom)*.5f
+        p.color=Color.argb(170,205,225,230); p.strokeWidth=3f; p.strokeCap=Paint.Cap.ROUND
+        c.drawLine(left,mid,right,mid,p)
+        platforms.forEach { pl ->
+            val x1=left+(pl.x/worldWidth)*(right-left)
+            val x2=left+((pl.x+pl.width)/worldWidth)*(right-left)
+            p.color=Color.rgb(106,211,154); p.strokeWidth=4f
+            c.drawLine(x1,mid,x2.coerceAtMost(right),mid,p)
+        }
+        val boss=enemies.firstOrNull { it.alive && isBoss(it.type) }
+        if(boss!=null) {
+            val bx=left+(boss.x/worldWidth)*(right-left)
+            p.color=Color.rgb(255,104,91); p.strokeWidth=6f
+            c.drawPoint(bx,mid,p)
+        }
+        val playerX=left+(px/worldWidth)*(right-left)
+        p.color=Color.YELLOW; p.strokeWidth=9f; c.drawPoint(playerX,mid,p)
+        p.color=Color.WHITE; p.strokeWidth=1f
     }
 
     private fun drawControls(c:Canvas) {
@@ -1102,7 +1147,7 @@ class EarthRescueView(context: Context) : View(context) {
                     if(hit("pause",x,y)) { screen=Screen.PAUSE; moveLeft=false; moveRight=false; invalidate(); return true }
                     if(hit("left",x,y)) moveLeft=true
                     if(hit("right",x,y)) moveRight=true
-                    if(hit("jump",x,y)) jumpQueued=true
+                    if(hit("jump",x,y) || (endlessMode && x>sw*.52f && y>sh*.48f)) jumpQueued=true
                 }
                 return true
             }
@@ -1112,7 +1157,7 @@ class EarthRescueView(context: Context) : View(context) {
                     val tx=e.getX(i); val ty=e.getY(i)
                     if(buttons["left"]?.contains(tx,ty)==true) moveLeft=true
                     if(buttons["right"]?.contains(tx,ty)==true) moveRight=true
-                    if(buttons["jump"]?.contains(tx,ty)==true) jumpQueued=true
+                    if(buttons["jump"]?.contains(tx,ty)==true || (endlessMode && tx>sw*.52f && ty>sh*.48f)) jumpQueued=true
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
