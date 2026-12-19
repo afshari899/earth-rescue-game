@@ -63,7 +63,10 @@ class EarthRescueView(context: Context) : View(context) {
     private val random = Random(82)
     private val sky = intArrayOf(Color.rgb(99,190,235), Color.rgb(255,173,104), Color.rgb(57,95,142), Color.rgb(105,188,153), Color.rgb(37,54,93), Color.rgb(125,94,170), Color.rgb(45,126,150), Color.rgb(190,110,125), Color.rgb(72,112,76), Color.rgb(35,47,83))
     private val ground = intArrayOf(Color.rgb(75,166,91), Color.rgb(190,119,63), Color.rgb(91,110,143), Color.rgb(59,145,111), Color.rgb(82,91,126), Color.rgb(119,85,155), Color.rgb(49,142,151), Color.rgb(176,87,104), Color.rgb(93,135,72), Color.rgb(59,68,105))
-    private val levelNames = arrayOf("جنگل سبز", "بیابان داغ", "کوهستان یخی", "شهر پاک", "جزیره آسمانی", "غار بلورها", "ساحل مرجانی", "آتشفشان", "مرداب اسرارآمیز", "پایگاه فضایی")
+    private val chapterNames = arrayOf("جنگل سبز", "بیابان داغ", "کوهستان یخی", "شهر پاک", "جزیره آسمانی")
+    private val levelNames = arrayOf("مسیر سبز", "دریاچه گمشده", "شنزار سوزان", "کاروان متروک", "یخچال شکسته", "غار بلورها", "خیابان آلوده", "نیروگاه پاک", "جزیره شناور", "پایگاه آسمانی")
+    private val platformTop = intArrayOf(Color.rgb(94,205,111), Color.rgb(239,184,86), Color.rgb(179,222,247), Color.rgb(118,228,175), Color.rgb(132,207,255))
+    private fun chapterIndex() = ((level - 1) / 2).coerceIn(0, 4)
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -92,7 +95,7 @@ class EarthRescueView(context: Context) : View(context) {
     }
 
     private fun drawBackground(c: Canvas) {
-        val idx=(level-1).coerceIn(0,4)
+        val idx=chapterIndex()
         val shader=LinearGradient(0f,0f,0f,sh,sky[idx],Color.rgb(19,42,76),Shader.TileMode.CLAMP)
         p.shader=shader; c.drawRect(0f,0f,sw,sh,p); p.shader=null
         // glowing sun and layered parallax hills
@@ -112,35 +115,39 @@ class EarthRescueView(context: Context) : View(context) {
 
     private fun makeLevel(n: Int) {
         platforms.clear(); pickups.clear(); enemies.clear(); bullets.clear(); particles.clear()
-        level=n.coerceIn(1,10); worldWidth=4600f+(level-1)*420f
+        level=n.coerceIn(1,10); worldWidth=6500f+(level-1)*470f
         crystals=0; targetCrystals=0; missionMessage=""; missionMessageTime=0f
         var endX=0f
         var previousY=sh*.78f
+        val chapter=chapterIndex()
+        val heightRange=when(chapter) { 0->.10f; 1->.075f; 2->.17f; 3->.09f; else->.19f }
         while(endX<worldWidth) {
-            val gap=if(endX>500f && random.nextFloat()<(.12f+level*.012f)) (75f+level*5f) else 0f
-            val width=(270f+random.nextFloat()*260f-level*5f).coerceAtLeast(190f)
-            val rawY=sh*.78f-random.nextFloat()*sh*.16f
-            // Without a gap, keep adjacent platform tops close enough to form one walkable surface.
-            val y=if(gap==0f) rawY.coerceIn(previousY-38f,previousY+38f) else rawY
+            // Pits are deliberate and short enough to clear with a normal jump.
+            val gap=if(endX>650f && random.nextFloat()<(.075f+level*.006f)) (58f+level*3f) else 0f
+            val width=(310f+random.nextFloat()*230f-level*4f).coerceAtLeast(215f)
+            val rawY=sh*.77f-random.nextFloat()*sh*heightRange
+            // Neighbouring platforms without a pit are walkable steps, not disconnected cliffs.
+            val y=if(gap==0f) rawY.coerceIn(previousY-34f,previousY+34f) else rawY
             val start=endX+gap
-            platforms.add(Platform(start,y,width,sh*.35f))
-            var cx=start+90f
-            while(cx<start+width-35f) {
+            platforms.add(Platform(start,y,width,sh*.38f))
+            var cx=start+75f
+            while(cx<start+width-30f) {
                 if(random.nextFloat()<.70f) pickups.add(PickupItem(cx,y-55f-random.nextFloat()*35f,Pickup.COIN))
-                if(random.nextFloat()<(.13f+level*.012f)) pickups.add(PickupItem(cx+22f,y-105f,Pickup.CRYSTAL))
-                cx+=65f
+                if(random.nextFloat()<(.12f+level*.012f)) pickups.add(PickupItem(cx+22f,y-105f,Pickup.CRYSTAL))
+                cx+=62f
             }
-            if(endX>380f && random.nextFloat()<(.48f+level*.035f)) {
-                val kind=if(random.nextFloat()<(.22f+level*.018f)) EnemyType.WALKER else EnemyType.BLOB
-                enemies.add(Enemy(start+width*.62f,y-28f,if(random.nextBoolean()) 1f else -1f,kind))
+            if(endX>420f && random.nextFloat()<(.40f+level*.05f).coerceAtMost(.92f)) {
+                val kind=if(random.nextFloat()<(.16f+level*.06f).coerceAtMost(.78f)) EnemyType.WALKER else EnemyType.BLOB
+                enemies.add(Enemy(start+width*.62f,y,if(random.nextBoolean()) 1f else -1f,kind))
+                if(level>=6 && random.nextFloat()<.28f) enemies.add(Enemy(start+width*.34f,y,if(random.nextBoolean()) 1f else -1f,EnemyType.BLOB))
             }
             if(random.nextFloat()<.15f) pickups.add(PickupItem(start+width*.45f,y-105f,if(random.nextBoolean()) Pickup.HEART else Pickup.SHIELD))
             endX=start+width
             previousY=y
         }
-        worldWidth=endX+350f
-        platforms.add(Platform(worldWidth-350f,previousY,350f,sh*.4f))
-        pickups.add(PickupItem(worldWidth-170f,previousY-105f,Pickup.COIN))
+        worldWidth=endX+420f
+        platforms.add(Platform(worldWidth-420f,previousY,420f,sh*.4f))
+        pickups.add(PickupItem(worldWidth-180f,previousY-105f,Pickup.COIN))
         targetCrystals=pickups.count { it.kind==Pickup.CRYSTAL }.coerceAtLeast(1)
         px=100f; py=sh*.4f; vx=0f; vy=0f; camera=0f; grounded=false; shield=0f; invulnerable=1.5f; elapsed=0f; shootCooldown=1.2f
     }
@@ -168,23 +175,38 @@ class EarthRescueView(context: Context) : View(context) {
             tone.startTone(ToneGenerator.TONE_PROP_BEEP,55)
         }
         vy=(vy+1900f*dt).coerceAtMost(1150f)
+        val wasGrounded=grounded
         val oldY=py
         val oldX=px
+        val oldSupport=if(wasGrounded) platforms
+            .filter { oldX+22f>it.x && oldX-22f<it.x+it.width }
+            .minByOrNull { abs((oldY+17f)-it.y) } else null
         px=(px+vx*dt).coerceIn(0f,worldWidth-45f)
         py+=vy*dt
         grounded=false
-        // Land on a platform crossed from above.
-        for(pl in platforms) {
-            val top=pl.y
-            if(vy>=0f && oldY+4f<=top+10f && py+4f>=top && px+20f>pl.x && px-20f<pl.x+pl.width) {
-                py=top-4f; vy=0f; grounded=true
+        // Match collision to the visible boots, whose bottom is py+17.
+        var landing: Platform?=null
+        if(vy>=0f) {
+            for(pl in platforms) {
+                val crossedFromAbove=oldY+17f<=pl.y+8f && py+17f>=pl.y
+                val overlaps=px+22f>pl.x && px-22f<pl.x+pl.width
+                if(crossedFromAbove && overlaps && (landing==null || pl.y<landing!!.y)) landing=pl
             }
         }
-        // If two platforms touch (no generated pit), follow a small height change instead of falling through a seam.
-        if(!grounded && vy>=0f) {
-            val support=platforms.firstOrNull { px+18f>it.x && px-18f<it.x+it.width && abs((py+4f)-it.y)<48f }
-            if(support!=null && (oldX+18f>support.x && oldX-18f<support.x+support.width)) {
-                py=support.y-4f; vy=0f; grounded=true
+        if(landing!=null) {
+            py=landing!!.y-17f; vy=0f; grounded=true
+        } else if(oldSupport!=null && vy>=0f) {
+            // Sweep across adjacent platforms even if a frame crosses their narrow shared edge.
+            val nextSupport=platforms.firstOrNull { px+22f>it.x && px-22f<it.x+it.width }
+            if(nextSupport!=null) {
+                val seamGap=when {
+                    oldSupport.x+oldSupport.width<=nextSupport.x -> nextSupport.x-(oldSupport.x+oldSupport.width)
+                    nextSupport.x+nextSupport.width<=oldSupport.x -> oldSupport.x-(nextSupport.x+nextSupport.width)
+                    else -> 0f
+                }
+                if(seamGap<=2f && abs(nextSupport.y-oldSupport.y)<=48f) {
+                    py=nextSupport.y-17f; vy=0f; grounded=true
+                }
             }
         }
         if(py>sh+100f) hurt()
@@ -202,33 +224,39 @@ class EarthRescueView(context: Context) : View(context) {
         }
         enemies.forEach { e ->
             if(e.alive) {
-                val platform=platforms.firstOrNull { e.x>=it.x-4f && e.x<=it.x+it.width+4f && abs((it.y-28f)-e.y)<90f }
-                if(e.type==EnemyType.WALKER && platform!=null && abs(px-e.x)<560f) {
-                    e.direction=if(px<e.x) -1f else 1f
-                    e.x+=(e.direction*(145f+level*13f))*dt
+                val platform=platforms.firstOrNull { e.x>=it.x-2f && e.x<=it.x+it.width+2f && abs(it.y-e.y)<70f }
+                if(platform!=null) {
+                    val minX=platform.x+28f
+                    val maxX=platform.x+platform.width-28f
+                    if(e.type==EnemyType.WALKER && abs(px-e.x)<650f) {
+                        e.direction=if(px<e.x) -1f else 1f
+                        e.x=(e.x+e.direction*(155f+level*19f)*dt).coerceIn(minX,maxX)
+                        if((e.x<=minX+1f && px<e.x) || (e.x>=maxX-1f && px>e.x)) e.direction*=-1f
+                    } else {
+                        e.x+=e.direction*(105f+level*19f)*dt
+                        if(e.x<minX || e.x>maxX) { e.x=e.x.coerceIn(minX,maxX); e.direction*=-1f }
+                    }
+                    e.y=platform.y
                 } else {
-                    e.x+=e.direction*(115f+level*14f)*dt
-                    if(platform==null || e.x<platform.x+24f || e.x>platform.x+platform.width-24f) e.direction*=-1f
+                    e.direction*=-1f
                 }
-                val floor=platforms.firstOrNull { e.x>=it.x && e.x<=it.x+it.width && abs((it.y-28f)-e.y)<90f }
-                if(floor!=null) e.y=floor.y-28f
-                if(hero.intersect(RectF(e.x-25f,e.y-27f,e.x+25f,e.y+20f))) {
-                    if(vy>120f && py<e.y) { e.alive=false; vy=-430f; score+=30; tone.startTone(ToneGenerator.TONE_PROP_ACK,80) }
+                if(hero.intersect(RectF(e.x-26f,e.y-50f,e.x+26f,e.y))) {
+                    if(vy>120f && py+17f<e.y-12f) { e.alive=false; vy=-430f; score+=30; tone.startTone(ToneGenerator.TONE_PROP_ACK,80) }
                     else if(invulnerable<=0f && shield<=0f) hurt()
                 }
             }
         }
         // Automatic short-range shots: the hero fires periodically when an enemy is ahead.
         shootCooldown=(shootCooldown-dt).coerceAtLeast(0f)
-        val target=enemies.firstOrNull { it.alive && (it.x-px)*facing in 0f..520f && abs(it.y-(py-25f))<125f }
+        val target=enemies.firstOrNull { it.alive && (it.x-px)*facing in 0f..560f && abs(it.y-(py+17f))<150f }
         if(shootCooldown<=0f && target!=null) {
-            bullets.add(Bullet(px+facing*30f,py-28f,facing*(760f+level*12f)))
+            bullets.add(Bullet(px+facing*30f,py-48f,facing*(790f+level*18f)))
             shootCooldown=1.35f+random.nextFloat()*0.8f
             tone.startTone(ToneGenerator.TONE_PROP_BEEP,35)
         }
         bullets.forEach { b ->
             b.x+=b.vx*dt; b.life-=dt
-            enemies.firstOrNull { it.alive && abs(it.x-b.x)<29f && abs(it.y-b.y)<34f }?.let { hit ->
+            enemies.firstOrNull { it.alive && abs(it.x-b.x)<29f && abs((it.y-28f)-b.y)<36f }?.let { hit ->
                 hit.alive=false; b.life=0f; score+=45
                 repeat(6){particles.add(Particle(hit.x,hit.y,random.nextFloat()*220f-110f,-random.nextFloat()*220f,0.4f,Color.YELLOW))}
             }
@@ -260,8 +288,8 @@ class EarthRescueView(context: Context) : View(context) {
         c.save(); c.translate(-camera,0f)
         // ground/platforms with grass, dirt layers and stones
         platforms.asSequence().filter { it.x+it.width>=camera-80f && it.x<=camera+sw+80f }.forEach { pl ->
-            round(c,RectF(pl.x,pl.y,pl.x+pl.width,pl.y+pl.height),14f,ground[level-1])
-            round(c,RectF(pl.x,pl.y,pl.x+pl.width,pl.y+18f),9f,Color.rgb(94,205,111))
+            round(c,RectF(pl.x,pl.y,pl.x+pl.width,pl.y+pl.height),14f,ground[chapterIndex()])
+            round(c,RectF(pl.x,pl.y,pl.x+pl.width,pl.y+18f),9f,platformTop[chapterIndex()])
             p.color=Color.argb(65,20,35,28)
             for(k in 0 until (pl.width/55f).toInt()) c.drawCircle(pl.x+22f+k*55f,pl.y+52f,5f,p)
         }
@@ -305,22 +333,22 @@ class EarthRescueView(context: Context) : View(context) {
         p.color=Color.rgb(174,245,104); c.drawOval(x-7f,y-30f,x+7f,y-20f,p)
     }
 
+    // y is the exact platform surface; both enemy designs are drawn up from their feet.
     private fun drawEnemy(c: Canvas,x:Float,y:Float,type:EnemyType) {
         if(type==EnemyType.WALKER) {
-            p.color=Color.rgb(154,72,48); c.drawRoundRect(x-24f,y-25f,x+24f,y+17f,10f,10f,p)
-            p.color=Color.rgb(255,174,73); c.drawCircle(x,y-24f,15f,p)
-            p.color=Color.WHITE; c.drawCircle(x-7f,y-26f,5f,p); c.drawCircle(x+7f,y-26f,5f,p)
-            p.color=Color.rgb(30,35,45); c.drawCircle(x-7f,y-26f,2f,p); c.drawCircle(x+7f,y-26f,2f,p)
-            p.color=Color.rgb(45,40,42); c.drawRect(x-15f,y+12f,x-8f,y+25f,p); c.drawRect(x+8f,y+12f,x+15f,y+25f,p)
+            p.color=Color.rgb(86,50,45); c.drawRoundRect(x-23f,y-43f,x+23f,y-7f,10f,10f,p)
+            p.color=Color.rgb(255,174,73); c.drawCircle(x,y-44f,15f,p)
+            p.color=Color.WHITE; c.drawCircle(x-7f,y-46f,5f,p); c.drawCircle(x+7f,y-46f,5f,p)
+            p.color=Color.rgb(30,35,45); c.drawCircle(x-7f,y-46f,2f,p); c.drawCircle(x+7f,y-46f,2f,p)
+            p.color=Color.rgb(45,40,42); c.drawRect(x-15f,y-8f,x-8f,y,p); c.drawRect(x+8f,y-8f,x+15f,y,p)
             return
         }
-        p.color=Color.rgb(91,68,58); c.drawOval(x-26f,y-20f,x+26f,y+19f,p)
-        p.color=Color.rgb(190,104,75); c.drawOval(x-22f,y-27f,x+22f,y+12f,p)
-        p.color=Color.WHITE; c.drawCircle(x-9f,y-8f,6f,p); c.drawCircle(x+9f,y-8f,6f,p)
-        p.color=Color.rgb(28,38,51); c.drawCircle(x-8f,y-8f,2.5f,p); c.drawCircle(x+10f,y-8f,2.5f,p)
-        p.color=Color.rgb(75,47,45); c.drawOval(x-12f,y+5f,x+12f,y+11f,p)
+        p.color=Color.rgb(91,68,58); c.drawOval(x-26f,y-38f,x+26f,y-1f,p)
+        p.color=Color.rgb(190,104,75); c.drawOval(x-22f,y-44f,x+22f,y-8f,p)
+        p.color=Color.WHITE; c.drawCircle(x-9f,y-28f,6f,p); c.drawCircle(x+9f,y-28f,6f,p)
+        p.color=Color.rgb(28,38,51); c.drawCircle(x-8f,y-28f,2.5f,p); c.drawCircle(x+10f,y-28f,2.5f,p)
+        p.color=Color.rgb(75,47,45); c.drawOval(x-12f,y-15f,x+12f,y-9f,p)
     }
-
     private fun drawHeart(c:Canvas,x:Float,y:Float,size:Float) {
         val path=Path(); path.moveTo(x,y+size*.7f); path.cubicTo(x-size*1.5f,y-size*.2f,x-size*.8f,y-size,x,y-size*.35f); path.cubicTo(x+size*.8f,y-size,x+size*1.5f,y-size*.2f,x,y+size*.7f); p.color=Color.rgb(255,82,111); c.drawPath(path,p)
     }
@@ -352,15 +380,25 @@ class EarthRescueView(context: Context) : View(context) {
     }
 
     private fun drawLevels(c:Canvas) {
-        text(c,"انتخاب جهان",sw/2f,sh*.15f,36f)
-        for(i in 1..10) {
-            val col=(i-1)%5; val row=(i-1)/5
-            val r=RectF(sw*.035f+col*sw*.19f,sh*.34f+row*sh*.27f,sw*.205f+col*sw*.19f,sh*.53f+row*sh*.27f)
-            val open=i<=unlocked; round(c,r,18f,if(open) ground[i-1] else Color.DKGRAY)
-            text(c,"$i",r.centerX(),r.centerY()-4f,30f); text(c,if(open) levelNames[i-1] else "قفل",r.centerX(),r.bottom-13f,14f)
-            buttons["level$i"]=r
+        text(c,"انتخاب فصل و مرحله",sw/2f,sh*.13f,34f)
+        for(chapter in 0..4) {
+            val x=sw*.025f+chapter*sw*.19f
+            val center=x+sw*.085f
+            text(c,"فصل "+(chapter+1),center,sh*.25f,19f,Color.rgb(255,231,153))
+            text(c,chapterNames[chapter],center,sh*.29f,13f,Color.WHITE)
+            for(part in 0..1) {
+                val stage=chapter*2+part+1
+                val top=sh*.37f+part*sh*.22f
+                val rect=RectF(x,top,x+sw*.17f,top+sh*.16f)
+                val open=stage<=unlocked
+                round(c,rect,16f,if(open) ground[chapter] else Color.DKGRAY)
+                text(c,"مرحله "+stage,rect.centerX(),rect.centerY()-5f,18f)
+                text(c,if(open) levelNames[stage-1] else "قفل",rect.centerX(),rect.bottom-12f,13f)
+                buttons["level"+stage]=rect
+            }
         }
-        val back=RectF(sw*.38f,sh*.82f,sw*.62f,sh*.92f); round(c,back,20f,Color.WHITE); text(c,"بازگشت",sw/2f,sh*.885f,22f,Color.DKGRAY); buttons["back"]=back
+        val back=RectF(sw*.41f,sh*.87f,sw*.59f,sh*.97f)
+        round(c,back,18f,Color.WHITE); text(c,"بازگشت",sw/2f,sh*.94f,20f,Color.DKGRAY); buttons["back"]=back
     }
 
     private fun drawOverlay(c:Canvas,title:String,primary:String,secondary:String) {
