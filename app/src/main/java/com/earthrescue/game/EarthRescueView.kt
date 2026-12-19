@@ -15,7 +15,7 @@ class EarthRescueView(context: Context) : View(context) {
     private val prefs = context.getSharedPreferences("earth_rescue", Context.MODE_PRIVATE)
     private val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 55)
     private enum class Screen { MENU, LEVELS, PLAY, PAUSE, WIN, OVER }
-    private enum class Pickup { COIN, HEART, SHIELD }
+    private enum class Pickup { COIN, HEART, SHIELD, CRYSTAL }
     private data class Platform(val x: Float, val y: Float, val width: Float, val height: Float)
     private data class PickupItem(var x: Float, var y: Float, val kind: Pickup, var taken: Boolean = false)
     private data class Enemy(var x: Float, var y: Float, var direction: Float, var alive: Boolean = true)
@@ -29,6 +29,10 @@ class EarthRescueView(context: Context) : View(context) {
     private var best = prefs.getInt("best", 0)
     private var score = 0
     private var coins = prefs.getInt("coins", 0)
+    private var crystals = 0
+    private var targetCrystals = 0
+    private var missionMessage = ""
+    private var missionMessageTime = 0f
     private var lives = 3
     private var worldWidth = 4200f
     private var camera = 0f
@@ -104,6 +108,7 @@ class EarthRescueView(context: Context) : View(context) {
     private fun makeLevel(n: Int) {
         platforms.clear(); pickups.clear(); enemies.clear(); particles.clear()
         level=n.coerceIn(1,5); worldWidth=4200f+(level-1)*300f
+        crystals=0; targetCrystals=0; missionMessage=""; missionMessageTime=0f
         var x=0f
         while(x<worldWidth) {
             val gap=if(random.nextFloat()<.24f) 95f else 0f
@@ -113,6 +118,7 @@ class EarthRescueView(context: Context) : View(context) {
             var cx=x+gap+90f
             while(cx<x+gap+width-35f) {
                 if(random.nextFloat()<.76f) pickups.add(PickupItem(cx,y-55f-random.nextFloat()*35f,Pickup.COIN))
+                if(random.nextFloat()<.22f) pickups.add(PickupItem(cx+22f,y-105f,Pickup.CRYSTAL))
                 cx+=65f
             }
             if(random.nextFloat()<.65f && x>380f) enemies.add(Enemy(x+gap+width*.62f,y-35f,if(random.nextBoolean()) 1f else -1f))
@@ -121,6 +127,7 @@ class EarthRescueView(context: Context) : View(context) {
         }
         platforms.add(Platform(worldWidth-280f,sh*.73f,350f,sh*.4f))
         pickups.add(PickupItem(worldWidth-170f,sh*.56f,Pickup.COIN))
+        targetCrystals=pickups.count { it.kind==Pickup.CRYSTAL }.coerceAtLeast(1)
         px=100f; py=sh*.4f; vx=0f; vy=0f; camera=0f; grounded=false; shield=0f; invulnerable=1.5f; elapsed=0f
     }
 
@@ -155,6 +162,7 @@ class EarthRescueView(context: Context) : View(context) {
                 item.taken=true
                 when(item.kind) {
                     Pickup.COIN -> { score+=10; coins++; tone.startTone(ToneGenerator.TONE_PROP_ACK,65); repeat(7){particles.add(Particle(item.x,item.y,random.nextFloat()*260-130f,-random.nextFloat()*260,0.45f,Color.YELLOW))} }
+                    Pickup.CRYSTAL -> { crystals++; score+=25; missionMessage="بلور پاکسازی جمع شد!"; missionMessageTime=1.5f; tone.startTone(ToneGenerator.TONE_PROP_ACK,90); repeat(10){particles.add(Particle(item.x,item.y,random.nextFloat()*300-150f,-random.nextFloat()*300,0.55f,Color.CYAN))} }
                     Pickup.HEART -> { lives=(lives+1).coerceAtMost(5); tone.startTone(ToneGenerator.TONE_PROP_ACK,90) }
                     Pickup.SHIELD -> { shield=8f; tone.startTone(ToneGenerator.TONE_PROP_BEEP2,100) }
                 }
@@ -172,11 +180,13 @@ class EarthRescueView(context: Context) : View(context) {
             }
         }
         shield=(shield-dt).coerceAtLeast(0f); invulnerable=(invulnerable-dt).coerceAtLeast(0f)
+        missionMessageTime=(missionMessageTime-dt).coerceAtLeast(0f)
         particles.forEach { it.x+=it.vx*dt; it.y+=it.vy*dt; it.vy+=600f*dt; it.life-=dt }
         particles.removeAll { it.life<=0f }
         camera=(px-sw*.35f).coerceIn(0f,(worldWidth-sw).coerceAtLeast(0f))
         if(px>=worldWidth-120f) {
-            score+=100
+            score+=if(crystals>=targetCrystals) 500 else 100
+            missionMessage=if(crystals>=targetCrystals) "ماموریت پاکسازی کامل شد! +۵۰۰" else "مرحله تمام شد؛ بلورهای بیشتری جمع کن!"
             best=max(best,score); prefs.edit().putInt("best",best).putInt("coins",coins).apply()
             unlocked=max(unlocked,min(5,level+1)); prefs.edit().putInt("unlocked",unlocked).apply()
             screen=Screen.WIN
@@ -207,6 +217,7 @@ class EarthRescueView(context: Context) : View(context) {
             val bob=sin(elapsed*4f+item.x*.03f)*6f
             when(item.kind) {
                 Pickup.COIN -> { p.color=Color.rgb(255,197,47); c.drawCircle(item.x,item.y+bob,17f,p); p.color=Color.rgb(255,239,137); p.style=Paint.Style.STROKE; p.strokeWidth=4f; c.drawCircle(item.x,item.y+bob,11f,p); p.style=Paint.Style.FILL }
+                Pickup.CRYSTAL -> { val path=Path(); path.moveTo(item.x,item.y-19f+bob); path.lineTo(item.x+14f,item.y+bob); path.lineTo(item.x,item.y+19f+bob); path.lineTo(item.x-14f,item.y+bob); path.close(); p.color=Color.CYAN; c.drawPath(path,p); p.color=Color.WHITE; p.style=Paint.Style.STROKE; p.strokeWidth=2f; c.drawPath(path,p); p.style=Paint.Style.FILL }
                 Pickup.HEART -> { drawHeart(c,item.x,item.y+bob,20f) }
                 Pickup.SHIELD -> { p.color=Color.rgb(65,218,248); p.style=Paint.Style.STROKE; p.strokeWidth=5f; c.drawCircle(item.x,item.y+bob,19f,p); p.style=Paint.Style.FILL; text(c,"✦",item.x,item.y+bob+7f,22f,Color.WHITE) }
             }
@@ -250,6 +261,8 @@ class EarthRescueView(context: Context) : View(context) {
     private fun drawHud(c:Canvas) {
         round(c,RectF(18f,14f,sw*.48f,64f),22f,Color.argb(180,12,30,51))
         text(c,"مرحله $level  •  امتیاز $score",sw*.25f,47f,20f)
+        text(c,"بلور پاکسازی: $crystals / $targetCrystals",sw*.53f,47f,17f,Color.CYAN)
+        if(missionMessageTime>0f) text(c,missionMessage,sw*.5f,sh*.16f,20f,Color.rgb(190,255,225))
         text(c,"● ".repeat(lives),sw*.78f,48f,22f,Color.rgb(255,95,117))
         round(c,RectF(sw*.87f,15f,sw-18f,60f),18f,Color.argb(180,12,30,51))
         text(c,"Ⅱ",sw*.935f,46f,23f)
@@ -316,7 +329,17 @@ class EarthRescueView(context: Context) : View(context) {
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
-                if(screen==Screen.PLAY) { moveLeft=false; moveRight=false; return true }
+                if(screen==Screen.PLAY) {
+                    moveLeft=false; moveRight=false
+                    if(e.actionMasked==MotionEvent.ACTION_POINTER_UP) {
+                        for(i in 0 until e.pointerCount) if(i!=e.actionIndex) {
+                            val tx=e.getX(i); val ty=e.getY(i)
+                            if(buttons["left"]?.contains(tx,ty)==true) moveLeft=true
+                            if(buttons["right"]?.contains(tx,ty)==true) moveRight=true
+                        }
+                    }
+                    return true
+                }
                 when(screen) {
                     Screen.MENU -> if(hit("start",x,y)) startGame(1) else if(hit("levels",x,y)) screen=Screen.LEVELS
                     Screen.LEVELS -> {
