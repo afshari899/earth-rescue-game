@@ -31,14 +31,14 @@ jobs:
       - name: Upload APK artifact (7 days)
         uses: actions/upload-artifact@v4
         with:
-          name: earth-rescue-release-v1.4.0
+          name: ofogh-navard-release-v1.5.0
           path: app/build/outputs/apk/release/app-release.apk
           retention-days: 7
       - name: Create versioned GitHub Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.4.0
-          name: Earth Rescue v1.4.0
-          body: "Earth Rescue 1.4.0 test build: expanded costume shop, king unlock after campaign, 25 stages, endless survival records, flying enemies and in-game menu return. Sign with a private release key before store publishing."
+          tag_name: v1.5.0
+          name: Ofogh Navard v1.5.0
+          body: "Ofogh Navard v1.5.0 test build: 25 campaign stages across five themed worlds, endless survival with scaling difficulty, collectible resources, enemy types, 12 character skins and a rare skin unlocked at 50,000 endless-mode points. Internal test build; sign with a private release key and test on physical devices before store submission."
           files: app/build/outputs/apk/release/app-release.apk
