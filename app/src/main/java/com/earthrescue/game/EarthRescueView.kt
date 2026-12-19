@@ -944,7 +944,10 @@ class EarthRescueView(context: Context) : View(context) {
             p.color=Color.WHITE; c.drawCircle(x-13f,y-52f,6f,p); c.drawCircle(x+13f,y-52f,6f,p)
             p.color=Color.rgb(22,31,44); c.drawCircle(x-12f,y-52f,2.6f,p); c.drawCircle(x+14f,y-52f,2.6f,p)
             round(c,RectF(x-46f,y-126f,x+46f,y-114f),5f,Color.rgb(58,35,44))
-            for(i in 0 until 5) round(c,RectF(x-44f+i*18f,y-124f,x-30f+i*18f,y-116f),3f,if(i<hp) Color.rgb(255,83,98) else Color.rgb(92,92,103))
+            val maxBossHp=8+chapterIndex()*2
+            val visibleBossHp=ceil(hp.toFloat()/maxBossHp*5f).toInt()
+            for(i in 0 until 5) round(c,RectF(x-44f+i*18f,y-124f,x-30f+i*18f,y-116f),3f,if(i<visibleBossHp) Color.rgb(255,83,98) else Color.rgb(92,92,103))
+            text(c,"$hp",x,y-132f,12f,Color.WHITE)
             return
         }
         if(flying) {
