@@ -16,16 +16,18 @@ class EarthRescueView(context: Context) : View(context) {
     private val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 55)
     private enum class Screen { MENU, LEVELS, PLAY, PAUSE, WIN, OVER }
     private enum class Pickup { COIN, HEART, SHIELD, CRYSTAL }
+    private enum class EnemyType { BLOB, WALKER }
     private data class Platform(val x: Float, val y: Float, val width: Float, val height: Float)
     private data class PickupItem(var x: Float, var y: Float, val kind: Pickup, var taken: Boolean = false)
-    private data class Enemy(var x: Float, var y: Float, var direction: Float, var alive: Boolean = true)
+    private data class Enemy(var x: Float, var y: Float, var direction: Float, val type: EnemyType = EnemyType.BLOB, var alive: Boolean = true)
+    private data class Bullet(var x: Float, var y: Float, val vx: Float, var life: Float = 1.8f)
     private data class Particle(var x: Float, var y: Float, var vx: Float, var vy: Float, var life: Float, val color: Int)
 
     private var screen = Screen.MENU
     private var sw = 1f
     private var sh = 1f
     private var level = 1
-    private var unlocked = prefs.getInt("unlocked", 1).coerceIn(1, 5)
+    private var unlocked = prefs.getInt("unlocked", 1).coerceIn(1, 10)
     private var best = prefs.getInt("best", 0)
     private var score = 0
     private var coins = prefs.getInt("coins", 0)
@@ -51,15 +53,17 @@ class EarthRescueView(context: Context) : View(context) {
     private var jumpBuffer = 0f
     private var lastFrame = 0L
     private var elapsed = 0f
+    private var shootCooldown = 0f
     private val platforms = mutableListOf<Platform>()
     private val pickups = mutableListOf<PickupItem>()
     private val enemies = mutableListOf<Enemy>()
+    private val bullets = mutableListOf<Bullet>()
     private val particles = mutableListOf<Particle>()
     private val buttons = HashMap<String, RectF>()
     private val random = Random(82)
-    private val sky = intArrayOf(Color.rgb(99,190,235), Color.rgb(255,173,104), Color.rgb(57,95,142), Color.rgb(105,188,153), Color.rgb(37,54,93))
-    private val ground = intArrayOf(Color.rgb(75,166,91), Color.rgb(190,119,63), Color.rgb(91,110,143), Color.rgb(59,145,111), Color.rgb(82,91,126))
-    private val levelNames = arrayOf("جنگل سبز", "بیابان داغ", "کوهستان یخی", "شهر پاک", "جزیره آسمانی")
+    private val sky = intArrayOf(Color.rgb(99,190,235), Color.rgb(255,173,104), Color.rgb(57,95,142), Color.rgb(105,188,153), Color.rgb(37,54,93), Color.rgb(125,94,170), Color.rgb(45,126,150), Color.rgb(190,110,125), Color.rgb(72,112,76), Color.rgb(35,47,83))
+    private val ground = intArrayOf(Color.rgb(75,166,91), Color.rgb(190,119,63), Color.rgb(91,110,143), Color.rgb(59,145,111), Color.rgb(82,91,126), Color.rgb(119,85,155), Color.rgb(49,142,151), Color.rgb(176,87,104), Color.rgb(93,135,72), Color.rgb(59,68,105))
+    private val levelNames = arrayOf("جنگل سبز", "بیابان داغ", "کوهستان یخی", "شهر پاک", "جزیره آسمانی", "غار بلورها", "ساحل مرجانی", "آتشفشان", "مرداب اسرارآمیز", "پایگاه فضایی")
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -107,29 +111,38 @@ class EarthRescueView(context: Context) : View(context) {
     }
 
     private fun makeLevel(n: Int) {
-        platforms.clear(); pickups.clear(); enemies.clear(); particles.clear()
-        level=n.coerceIn(1,5); worldWidth=4200f+(level-1)*300f
+        platforms.clear(); pickups.clear(); enemies.clear(); bullets.clear(); particles.clear()
+        level=n.coerceIn(1,10); worldWidth=4600f+(level-1)*420f
         crystals=0; targetCrystals=0; missionMessage=""; missionMessageTime=0f
-        var x=0f
-        while(x<worldWidth) {
-            val gap=if(random.nextFloat()<.24f) 95f else 0f
-            val width=300f+random.nextFloat()*270f
-            val y=sh*.78f-random.nextFloat()*sh*.16f
-            platforms.add(Platform(x+gap,y,width,sh*.35f))
-            var cx=x+gap+90f
-            while(cx<x+gap+width-35f) {
-                if(random.nextFloat()<.76f) pickups.add(PickupItem(cx,y-55f-random.nextFloat()*35f,Pickup.COIN))
-                if(random.nextFloat()<.22f) pickups.add(PickupItem(cx+22f,y-105f,Pickup.CRYSTAL))
+        var endX=0f
+        var previousY=sh*.78f
+        while(endX<worldWidth) {
+            val gap=if(endX>500f && random.nextFloat()<(.12f+level*.012f)) (75f+level*5f) else 0f
+            val width=(270f+random.nextFloat()*260f-level*5f).coerceAtLeast(190f)
+            val rawY=sh*.78f-random.nextFloat()*sh*.16f
+            // Without a gap, keep adjacent platform tops close enough to form one walkable surface.
+            val y=if(gap==0f) rawY.coerceIn(previousY-38f,previousY+38f) else rawY
+            val start=endX+gap
+            platforms.add(Platform(start,y,width,sh*.35f))
+            var cx=start+90f
+            while(cx<start+width-35f) {
+                if(random.nextFloat()<.70f) pickups.add(PickupItem(cx,y-55f-random.nextFloat()*35f,Pickup.COIN))
+                if(random.nextFloat()<(.13f+level*.012f)) pickups.add(PickupItem(cx+22f,y-105f,Pickup.CRYSTAL))
                 cx+=65f
             }
-            if(random.nextFloat()<.65f && x>380f) enemies.add(Enemy(x+gap+width*.62f,y-35f,if(random.nextBoolean()) 1f else -1f))
-            if(random.nextFloat()<.15f) pickups.add(PickupItem(x+gap+width*.45f,y-105f,if(random.nextBoolean()) Pickup.HEART else Pickup.SHIELD))
-            x+=gap+width
+            if(endX>380f && random.nextFloat()<(.48f+level*.035f)) {
+                val kind=if(random.nextFloat()<(.22f+level*.018f)) EnemyType.WALKER else EnemyType.BLOB
+                enemies.add(Enemy(start+width*.62f,y-28f,if(random.nextBoolean()) 1f else -1f,kind))
+            }
+            if(random.nextFloat()<.15f) pickups.add(PickupItem(start+width*.45f,y-105f,if(random.nextBoolean()) Pickup.HEART else Pickup.SHIELD))
+            endX=start+width
+            previousY=y
         }
-        platforms.add(Platform(worldWidth-280f,sh*.73f,350f,sh*.4f))
-        pickups.add(PickupItem(worldWidth-170f,sh*.56f,Pickup.COIN))
+        worldWidth=endX+350f
+        platforms.add(Platform(worldWidth-350f,previousY,350f,sh*.4f))
+        pickups.add(PickupItem(worldWidth-170f,previousY-105f,Pickup.COIN))
         targetCrystals=pickups.count { it.kind==Pickup.CRYSTAL }.coerceAtLeast(1)
-        px=100f; py=sh*.4f; vx=0f; vy=0f; camera=0f; grounded=false; shield=0f; invulnerable=1.5f; elapsed=0f
+        px=100f; py=sh*.4f; vx=0f; vy=0f; camera=0f; grounded=false; shield=0f; invulnerable=1.5f; elapsed=0f; shootCooldown=1.2f
     }
 
     private fun startGame(n: Int) {
@@ -156,14 +169,22 @@ class EarthRescueView(context: Context) : View(context) {
         }
         vy=(vy+1900f*dt).coerceAtMost(1150f)
         val oldY=py
+        val oldX=px
         px=(px+vx*dt).coerceIn(0f,worldWidth-45f)
         py+=vy*dt
         grounded=false
-        val playerRect=RectF(px-24f,py-48f,px+24f,py+4f)
+        // Land on a platform crossed from above.
         for(pl in platforms) {
             val top=pl.y
-            if(vy>=0 && oldY+4f<=top+12f && py+4f>=top && px+20f>pl.x && px-20f<pl.x+pl.width) {
+            if(vy>=0f && oldY+4f<=top+10f && py+4f>=top && px+20f>pl.x && px-20f<pl.x+pl.width) {
                 py=top-4f; vy=0f; grounded=true
+            }
+        }
+        // If two platforms touch (no generated pit), follow a small height change instead of falling through a seam.
+        if(!grounded && vy>=0f) {
+            val support=platforms.firstOrNull { px+18f>it.x && px-18f<it.x+it.width && abs((py+4f)-it.y)<48f }
+            if(support!=null && (oldX+18f>support.x && oldX-18f<support.x+support.width)) {
+                py=support.y-4f; vy=0f; grounded=true
             }
         }
         if(py>sh+100f) hurt()
@@ -181,15 +202,38 @@ class EarthRescueView(context: Context) : View(context) {
         }
         enemies.forEach { e ->
             if(e.alive) {
-                e.x+=e.direction*(115f+level*14f)*dt
-                val platform=platforms.firstOrNull { e.x>=it.x && e.x<=it.x+it.width && abs((it.y-35f)-e.y)<120f }
-                if(platform==null) e.direction*=-1f
-                if(hero.intersect(RectF(e.x-25f,e.y-25f,e.x+25f,e.y+22f))) {
+                val platform=platforms.firstOrNull { e.x>=it.x-4f && e.x<=it.x+it.width+4f && abs((it.y-28f)-e.y)<90f }
+                if(e.type==EnemyType.WALKER && platform!=null && abs(px-e.x)<560f) {
+                    e.direction=if(px<e.x) -1f else 1f
+                    e.x+=(e.direction*(145f+level*13f))*dt
+                } else {
+                    e.x+=e.direction*(115f+level*14f)*dt
+                    if(platform==null || e.x<platform.x+24f || e.x>platform.x+platform.width-24f) e.direction*=-1f
+                }
+                val floor=platforms.firstOrNull { e.x>=it.x && e.x<=it.x+it.width && abs((it.y-28f)-e.y)<90f }
+                if(floor!=null) e.y=floor.y-28f
+                if(hero.intersect(RectF(e.x-25f,e.y-27f,e.x+25f,e.y+20f))) {
                     if(vy>120f && py<e.y) { e.alive=false; vy=-430f; score+=30; tone.startTone(ToneGenerator.TONE_PROP_ACK,80) }
                     else if(invulnerable<=0f && shield<=0f) hurt()
                 }
             }
         }
+        // Automatic short-range shots: the hero fires periodically when an enemy is ahead.
+        shootCooldown=(shootCooldown-dt).coerceAtLeast(0f)
+        val target=enemies.firstOrNull { it.alive && (it.x-px)*facing in 0f..520f && abs(it.y-(py-25f))<125f }
+        if(shootCooldown<=0f && target!=null) {
+            bullets.add(Bullet(px+facing*30f,py-28f,facing*(760f+level*12f)))
+            shootCooldown=1.35f+random.nextFloat()*0.8f
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP,35)
+        }
+        bullets.forEach { b ->
+            b.x+=b.vx*dt; b.life-=dt
+            enemies.firstOrNull { it.alive && abs(it.x-b.x)<29f && abs(it.y-b.y)<34f }?.let { hit ->
+                hit.alive=false; b.life=0f; score+=45
+                repeat(6){particles.add(Particle(hit.x,hit.y,random.nextFloat()*220f-110f,-random.nextFloat()*220f,0.4f,Color.YELLOW))}
+            }
+        }
+        bullets.removeAll { it.life<=0f || it.x<camera-100f || it.x>camera+sw+700f }
         shield=(shield-dt).coerceAtLeast(0f); invulnerable=(invulnerable-dt).coerceAtLeast(0f)
         missionMessageTime=(missionMessageTime-dt).coerceAtLeast(0f)
         particles.forEach { it.x+=it.vx*dt; it.y+=it.vy*dt; it.vy+=600f*dt; it.life-=dt }
@@ -199,7 +243,7 @@ class EarthRescueView(context: Context) : View(context) {
             score+=if(crystals>=targetCrystals) 500 else 100
             missionMessage=if(crystals>=targetCrystals) "ماموریت پاکسازی کامل شد! +۵۰۰" else "مرحله تمام شد؛ بلورهای بیشتری جمع کن!"
             best=max(best,score); prefs.edit().putInt("best",best).putInt("coins",coins).apply()
-            unlocked=max(unlocked,min(5,level+1)); prefs.edit().putInt("unlocked",unlocked).apply()
+            unlocked=max(unlocked,min(10,level+1)); prefs.edit().putInt("unlocked",unlocked).apply()
             screen=Screen.WIN
         }
         if(score>best) { best=score; prefs.edit().putInt("best",best).apply() }
@@ -233,7 +277,11 @@ class EarthRescueView(context: Context) : View(context) {
                 Pickup.SHIELD -> { p.color=Color.rgb(65,218,248); p.style=Paint.Style.STROKE; p.strokeWidth=5f; c.drawCircle(item.x,item.y+bob,19f,p); p.style=Paint.Style.FILL; text(c,"✦",item.x,item.y+bob+7f,22f,Color.WHITE) }
             }
         }
-        enemies.filter{it.alive && it.x>=camera-70f && it.x<=camera+sw+70f}.forEach { drawEnemy(c,it.x,it.y) }
+        enemies.filter{it.alive && it.x>=camera-70f && it.x<=camera+sw+70f}.forEach { drawEnemy(c,it.x,it.y,it.type) }
+        bullets.filter{it.x>=camera-40f && it.x<=camera+sw+40f}.forEach { b ->
+            p.color=Color.rgb(255,236,105); c.drawRoundRect(b.x-13f,b.y-4f,b.x+13f,b.y+4f,4f,4f,p)
+            p.color=Color.WHITE; c.drawCircle(b.x+if(b.vx>0) 7f else -7f,b.y,3f,p)
+        }
         particles.filter{it.x>=camera-30f && it.x<=camera+sw+30f}.forEach { p.color=it.color; p.alpha=(255*(it.life/.55f).coerceIn(0f,1f)).toInt(); c.drawCircle(it.x,it.y,5f,p); p.alpha=255 }
         drawHero(c)
         c.restore()
@@ -257,7 +305,15 @@ class EarthRescueView(context: Context) : View(context) {
         p.color=Color.rgb(174,245,104); c.drawOval(x-7f,y-30f,x+7f,y-20f,p)
     }
 
-    private fun drawEnemy(c: Canvas,x:Float,y:Float) {
+    private fun drawEnemy(c: Canvas,x:Float,y:Float,type:EnemyType) {
+        if(type==EnemyType.WALKER) {
+            p.color=Color.rgb(154,72,48); c.drawRoundRect(x-24f,y-25f,x+24f,y+17f,10f,10f,p)
+            p.color=Color.rgb(255,174,73); c.drawCircle(x,y-24f,15f,p)
+            p.color=Color.WHITE; c.drawCircle(x-7f,y-26f,5f,p); c.drawCircle(x+7f,y-26f,5f,p)
+            p.color=Color.rgb(30,35,45); c.drawCircle(x-7f,y-26f,2f,p); c.drawCircle(x+7f,y-26f,2f,p)
+            p.color=Color.rgb(45,40,42); c.drawRect(x-15f,y+12f,x-8f,y+25f,p); c.drawRect(x+8f,y+12f,x+15f,y+25f,p)
+            return
+        }
         p.color=Color.rgb(91,68,58); c.drawOval(x-26f,y-20f,x+26f,y+19f,p)
         p.color=Color.rgb(190,104,75); c.drawOval(x-22f,y-27f,x+22f,y+12f,p)
         p.color=Color.WHITE; c.drawCircle(x-9f,y-8f,6f,p); c.drawCircle(x+9f,y-8f,6f,p)
@@ -297,9 +353,9 @@ class EarthRescueView(context: Context) : View(context) {
 
     private fun drawLevels(c:Canvas) {
         text(c,"انتخاب جهان",sw/2f,sh*.15f,36f)
-        for(i in 1..5) {
-            val col=(i-1)%3; val row=(i-1)/3
-            val r=RectF(sw*.12f+col*sw*.27f,sh*.28f+row*sh*.24f,sw*.34f+col*sw*.27f,sh*.46f+row*sh*.24f)
+        for(i in 1..10) {
+            val col=(i-1)%5; val row=(i-1)/5
+            val r=RectF(sw*.035f+col*sw*.19f,sh*.34f+row*sh*.27f,sw*.205f+col*sw*.19f,sh*.53f+row*sh*.27f)
             val open=i<=unlocked; round(c,r,18f,if(open) ground[i-1] else Color.DKGRAY)
             text(c,"$i",r.centerX(),r.centerY()-4f,30f); text(c,if(open) levelNames[i-1] else "قفل",r.centerX(),r.bottom-13f,14f)
             buttons["level$i"]=r
@@ -356,10 +412,10 @@ class EarthRescueView(context: Context) : View(context) {
                     Screen.MENU -> if(hit("start",x,y)) startGame(1) else if(hit("levels",x,y)) screen=Screen.LEVELS
                     Screen.LEVELS -> {
                         if(hit("back",x,y)) screen=Screen.MENU
-                        else for(i in 1..5) if(hit("level$i",x,y) && i<=unlocked) startGame(i)
+                        else for(i in 1..10) if(hit("level$i",x,y) && i<=unlocked) startGame(i)
                     }
                     Screen.PAUSE -> if(hit("primary",x,y)) { screen=Screen.PLAY; lastFrame=SystemClock.elapsedRealtime() } else if(hit("secondary",x,y)) screen=Screen.MENU
-                    Screen.WIN -> if(hit("primary",x,y)) startGame((level+1).coerceAtMost(5)) else if(hit("secondary",x,y)) screen=Screen.LEVELS
+                    Screen.WIN -> if(hit("primary",x,y)) startGame((level+1).coerceAtMost(10)) else if(hit("secondary",x,y)) screen=Screen.LEVELS
                     Screen.OVER -> if(hit("primary",x,y)) startGame(level) else if(hit("secondary",x,y)) screen=Screen.MENU
                     else -> Unit
                 }
