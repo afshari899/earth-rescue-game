@@ -940,6 +940,8 @@ class EarthRescueView(context: Context) : View(context) {
         round(c,RectF(sw*.24f,sh*.2f,sw*.76f,sh*.83f),30f,Color.rgb(17,44,65))
         text(c,title,sw/2f,sh*.34f,35f)
         text(c,if(endlessMode) "امتیاز: $score   رکورد بی‌پایان: $endlessBest" else "امتیاز: $score     رکورد: $best",sw/2f,sh*.43f,if(endlessMode) 18f else 21f)
+        if(title=="مرحله کامل شد!" && level==25 && campaignComplete)
+            text(c,"اسکین ویژه پادشاه باز شد!",sw/2f,sh*.49f,17f,Color.rgb(255,218,91))
         val a=RectF(sw*.31f,sh*.52f,sw*.69f,sh*.63f); round(c,a,20f,Color.rgb(44,197,145)); text(c,primary,sw/2f,sh*.59f,23f,Color.rgb(10,45,42)); buttons["primary"]=a
         val b=RectF(sw*.31f,sh*.67f,sw*.69f,sh*.77f); round(c,b,20f,Color.WHITE); text(c,secondary,sw/2f,sh*.735f,20f,Color.rgb(20,45,65)); buttons["secondary"]=b
     }
