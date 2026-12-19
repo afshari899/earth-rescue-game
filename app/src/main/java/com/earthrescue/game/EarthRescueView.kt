@@ -16,10 +16,11 @@ class EarthRescueView(context: Context) : View(context) {
     private val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 55)
     private enum class Screen { MENU, LEVELS, PLAY, PAUSE, WIN, OVER }
     private enum class Pickup { COIN, HEART, SHIELD, CRYSTAL }
-    private enum class EnemyType { BLOB, WALKER }
+    private enum class EnemyType { BLOB, WALKER, SCORPION, GOLEM, DRONE, SENTINEL }
     private data class Platform(val x: Float, val y: Float, val width: Float, val height: Float)
     private data class PickupItem(var x: Float, var y: Float, val kind: Pickup, var taken: Boolean = false)
-    private data class Enemy(var x: Float, var y: Float, var direction: Float, val type: EnemyType = EnemyType.BLOB, var alive: Boolean = true)
+    private data class Enemy(var x: Float, var y: Float, var direction: Float, val type: EnemyType = EnemyType.BLOB, var hp: Int = 1, var attackCooldown: Float = 1f, var alive: Boolean = true)
+    private data class EnemyBullet(var x: Float, var y: Float, val vx: Float, val vy: Float, var life: Float = 2.2f)
     private data class Bullet(var x: Float, var y: Float, val vx: Float, var life: Float = 1.8f)
     private data class Particle(var x: Float, var y: Float, var vx: Float, var vy: Float, var life: Float, val color: Int)
 
@@ -59,6 +60,7 @@ class EarthRescueView(context: Context) : View(context) {
     private val platforms = mutableListOf<Platform>()
     private val pickups = mutableListOf<PickupItem>()
     private val enemies = mutableListOf<Enemy>()
+    private val enemyBullets = mutableListOf<EnemyBullet>()
     private val bullets = mutableListOf<Bullet>()
     private val particles = mutableListOf<Particle>()
     private val buttons = HashMap<String, RectF>()
@@ -116,36 +118,63 @@ class EarthRescueView(context: Context) : View(context) {
     }
 
     private fun makeLevel(n: Int) {
-        platforms.clear(); pickups.clear(); enemies.clear(); bullets.clear(); particles.clear()
-        level=n.coerceIn(1,10); worldWidth=6500f+(level-1)*470f
+        platforms.clear(); pickups.clear(); enemies.clear(); enemyBullets.clear(); bullets.clear(); particles.clear()
+        level=n.coerceIn(1,10); worldWidth=7600f+(level-1)*500f
         crystals=0; targetCrystals=0; missionMessage=""; missionMessageTime=0f
         var endX=0f
         var previousY=sh*.78f
+        var segmentIndex=0
         val chapter=chapterIndex()
         val heightRange=when(chapter) { 0->.10f; 1->.075f; 2->.17f; 3->.09f; else->.19f }
         while(endX<worldWidth) {
-            // Pits are deliberate and short enough to clear with a normal jump.
-            val gap=if(endX>650f && random.nextFloat()<(.075f+level*.006f)) (58f+level*3f) else 0f
-            val width=(310f+random.nextFloat()*230f-level*4f).coerceAtLeast(215f)
+            // Stage 1 is a jump tutorial: the first broad platform is followed by a guaranteed, reachable pit.
+            val gap=when {
+                level==1 && endX==0f -> 0f
+                level==1 && endX>0f && endX<900f -> 112f
+                level==2 && endX>650f && random.nextFloat()<.14f -> 92f
+                endX>650f && random.nextFloat()<(.075f+level*.006f) -> (58f+level*3f)
+                else -> 0f
+            }
+            val width=if(level==1 && endX==0f) 540f else (310f+random.nextFloat()*230f-level*4f).coerceAtLeast(215f)
             val rawY=sh*.77f-random.nextFloat()*sh*heightRange
-            // Neighbouring platforms without a pit are walkable steps, not disconnected cliffs.
-            val y=if(gap==0f) rawY.coerceIn(previousY-34f,previousY+34f) else rawY
+            val y=if(gap==0f) rawY.coerceIn(previousY-34f,previousY+34f) else rawY.coerceIn(sh*.62f,sh*.78f)
             val start=endX+gap
             platforms.add(Platform(start,y,width,sh*.38f))
+            if(level==1 && gap>0f) {
+                // Three guide coins show the player the arc to jump across the first pit.
+                pickups.add(PickupItem(endX+gap*.28f,previousY-105f,Pickup.COIN))
+                pickups.add(PickupItem(endX+gap*.55f,previousY-145f,Pickup.COIN))
+                pickups.add(PickupItem(endX+gap*.82f,y-100f,Pickup.COIN))
+            }
             var cx=start+75f
             while(cx<start+width-30f) {
                 if(random.nextFloat()<.70f) pickups.add(PickupItem(cx,y-55f-random.nextFloat()*35f,Pickup.COIN))
                 if(random.nextFloat()<(.12f+level*.012f)) pickups.add(PickupItem(cx+22f,y-105f,Pickup.CRYSTAL))
                 cx+=62f
             }
-            if(endX>420f && random.nextFloat()<(.40f+level*.05f).coerceAtMost(.92f)) {
-                val kind=if(random.nextFloat()<(.16f+level*.06f).coerceAtMost(.78f)) EnemyType.WALKER else EnemyType.BLOB
-                enemies.add(Enemy(start+width*.62f,y,if(random.nextBoolean()) 1f else -1f,kind))
-                if(level>=6 && random.nextFloat()<.28f) enemies.add(Enemy(start+width*.34f,y,if(random.nextBoolean()) 1f else -1f,EnemyType.BLOB))
+            if(endX>420f) {
+                val spawnChance=when(level) { 1 -> .12f; 2 -> .48f; else -> .76f }
+                if(random.nextFloat()<spawnChance || (level>=3 && segmentIndex==2)) {
+                    val kind=when(chapter) {
+                        0 -> if(random.nextFloat()<.22f) EnemyType.WALKER else EnemyType.BLOB
+                        1 -> EnemyType.SCORPION
+                        2 -> EnemyType.GOLEM
+                        3 -> EnemyType.DRONE
+                        else -> EnemyType.SENTINEL
+                    }
+                    val mainX=start+width*.66f
+                    enemies.add(makeEnemy(mainX,y,if(random.nextBoolean()) 1f else -1f,kind))
+                    // From stage 3 onward, enemy groups contain two enemies instead of isolated singles.
+                    if(level>=3 && (segmentIndex%3==0 || segmentIndex==2)) {
+                        val secondType=if(chapter==0) EnemyType.WALKER else kind
+                        enemies.add(makeEnemy(start+width*.30f,y,if(random.nextBoolean()) 1f else -1f,secondType))
+                    }
+                }
             }
             if(random.nextFloat()<.15f) pickups.add(PickupItem(start+width*.45f,y-105f,if(random.nextBoolean()) Pickup.HEART else Pickup.SHIELD))
             endX=start+width
             previousY=y
+            segmentIndex++
         }
         worldWidth=endX+420f
         platforms.add(Platform(worldWidth-420f,previousY,420f,sh*.4f))
@@ -154,6 +183,36 @@ class EarthRescueView(context: Context) : View(context) {
         px=100f; py=sh*.4f; vx=0f; vy=0f; camera=0f; grounded=false; shield=0f; invulnerable=1.5f; elapsed=0f; shootCooldown=1.2f
         safeX=px
         safeY=(platforms.firstOrNull { px>=it.x && px<=it.x+it.width }?.y ?: sh*.77f)-17f
+    }
+
+    private fun makeEnemy(x: Float, floorY: Float, direction: Float, type: EnemyType): Enemy {
+        val hp=if(type==EnemyType.GOLEM) 2 else 1
+        val cooldown=if(type==EnemyType.SCORPION || type==EnemyType.DRONE || type==EnemyType.SENTINEL) 1.2f+random.nextFloat()*1.1f else 99f
+        return Enemy(x,floorY,direction,type,hp,cooldown)
+    }
+
+    private fun defeatEnemy(enemy: Enemy, points: Int) {
+        if(!enemy.alive) return
+        if(enemy.hp>1) {
+            enemy.hp--
+            missionMessage="دشمن زره‌دار آسیب دید!"
+            missionMessageTime=1f
+            return
+        }
+        enemy.alive=false
+        score+=points
+        val dropChance=when(enemy.type) {
+            EnemyType.BLOB, EnemyType.WALKER -> .75f
+            EnemyType.GOLEM, EnemyType.SENTINEL -> .9f
+            else -> .25f
+        }
+        if(random.nextFloat()<dropChance) {
+            pickups.add(PickupItem(enemy.x,enemy.y-70f,Pickup.COIN))
+            missionMessage="دشمن شکست خورد؛ سکه انداخت!"
+            missionMessageTime=1.4f
+        }
+        repeat(7) { particles.add(Particle(enemy.x,enemy.y-25f,random.nextFloat()*240f-120f,-random.nextFloat()*230f,.45f,Color.YELLOW)) }
+        tone.startTone(ToneGenerator.TONE_PROP_ACK,80)
     }
 
     private fun startGame(n: Int) {
@@ -245,24 +304,63 @@ class EarthRescueView(context: Context) : View(context) {
                 if(platform!=null) {
                     val minX=platform.x+28f
                     val maxX=platform.x+platform.width-28f
-                    if(e.type==EnemyType.WALKER && abs(px-e.x)<650f) {
-                        e.direction=if(px<e.x) -1f else 1f
-                        e.x=(e.x+e.direction*(155f+level*19f)*dt).coerceIn(minX,maxX)
-                        if((e.x<=minX+1f && px<e.x) || (e.x>=maxX-1f && px>e.x)) e.direction*=-1f
-                    } else {
-                        e.x+=e.direction*(105f+level*19f)*dt
-                        if(e.x<minX || e.x>maxX) { e.x=e.x.coerceIn(minX,maxX); e.direction*=-1f }
+                    val chaseSpeed=when(e.type) {
+                        EnemyType.WALKER, EnemyType.SCORPION -> 150f+level*12f
+                        EnemyType.GOLEM -> 72f+level*7f
+                        EnemyType.DRONE -> 175f+level*13f
+                        EnemyType.SENTINEL -> 165f+level*15f
+                        else -> 105f+level*12f
                     }
+                    if(e.type==EnemyType.WALKER || e.type==EnemyType.DRONE || e.type==EnemyType.SENTINEL) {
+                        if(abs(px-e.x)<650f) e.direction=if(px<e.x) -1f else 1f
+                    }
+                    e.x=(e.x+e.direction*chaseSpeed*dt).coerceIn(minX,maxX)
+                    if(e.x<=minX+1f || e.x>=maxX-1f) e.direction*=-1f
                     e.y=platform.y
                 } else {
                     e.direction*=-1f
                 }
+
+                // Desert, city and sky enemies fire aimed shots at the player.
+                if(e.type==EnemyType.SCORPION || e.type==EnemyType.DRONE || e.type==EnemyType.SENTINEL) {
+                    e.attackCooldown-=dt
+                    if(e.attackCooldown<=0f && abs(px-e.x)<600f && abs(py-e.y)<260f) {
+                        val dx=(px-e.x).coerceIn(-600f,600f)
+                        val dy=(py-48f)-(e.y-38f)
+                        val speed=when(e.type) {
+                            EnemyType.SCORPION -> 330f+level*7f
+                            EnemyType.DRONE -> 390f+level*8f
+                            else -> 440f+level*9f
+                        }
+                        val horizontal=if(dx>=0f) 1f else -1f
+                        val vertical=(dy/dx.absoluteValue.coerceAtLeast(1f)*speed).coerceIn(-190f,190f)
+                        enemyBullets.add(EnemyBullet(e.x,e.y-38f,horizontal*speed,vertical))
+                        if(e.type==EnemyType.SENTINEL) enemyBullets.add(EnemyBullet(e.x,e.y-55f,horizontal*(speed*.88f),vertical-35f))
+                        e.attackCooldown=when(e.type) {
+                            EnemyType.SCORPION -> 2.2f
+                            EnemyType.DRONE -> 1.65f
+                            else -> 1.35f
+                        }+random.nextFloat()*.7f
+                    }
+                }
                 if(hero.intersect(RectF(e.x-26f,e.y-50f,e.x+26f,e.y))) {
-                    if(vy>120f && py+17f<e.y-12f) { e.alive=false; vy=-430f; score+=30; tone.startTone(ToneGenerator.TONE_PROP_ACK,80) }
-                    else if(invulnerable<=0f && shield<=0f) hurt()
+                    if(vy>120f && py+17f<e.y-12f) {
+                        defeatEnemy(e,30)
+                        vy=-430f
+                    } else if(invulnerable<=0f && shield<=0f) hurt()
                 }
             }
         }
+        enemyBullets.forEach { b ->
+            b.x+=b.vx*dt
+            b.y+=b.vy*dt
+            b.life-=dt
+            if(b.life>0f && RectF(b.x-9f,b.y-7f,b.x+9f,b.y+7f).intersect(hero) && invulnerable<=0f && shield<=0f) {
+                hurt()
+                b.life=0f
+            }
+        }
+        enemyBullets.removeAll { it.life<=0f || it.x<camera-100f || it.x>camera+sw+100f || it.y< -50f || it.y>sh+50f }
         // Automatic short-range shots: the hero fires periodically when an enemy is ahead.
         shootCooldown=(shootCooldown-dt).coerceAtLeast(0f)
         val target=enemies.firstOrNull { it.alive && (it.x-px)*facing in 0f..560f && abs(it.y-(py+17f))<150f }
@@ -274,8 +372,8 @@ class EarthRescueView(context: Context) : View(context) {
         bullets.forEach { b ->
             b.x+=b.vx*dt; b.life-=dt
             enemies.firstOrNull { it.alive && abs(it.x-b.x)<29f && abs((it.y-28f)-b.y)<36f }?.let { hit ->
-                hit.alive=false; b.life=0f; score+=45
-                repeat(6){particles.add(Particle(hit.x,hit.y,random.nextFloat()*220f-110f,-random.nextFloat()*220f,0.4f,Color.YELLOW))}
+                defeatEnemy(hit,45)
+            b.life=0f
             }
         }
         bullets.removeAll { it.life<=0f || it.x<camera-100f || it.x>camera+sw+700f }
@@ -323,6 +421,12 @@ class EarthRescueView(context: Context) : View(context) {
             }
         }
         enemies.filter{it.alive && it.x>=camera-70f && it.x<=camera+sw+70f}.forEach { drawEnemy(c,it.x,it.y,it.type) }
+        enemyBullets.filter{it.x>=camera-40f && it.x<=camera+sw+40f}.forEach { b ->
+            p.color=Color.rgb(255,94,71)
+            c.drawCircle(b.x,b.y,8f,p)
+            p.color=Color.rgb(255,217,130)
+            c.drawCircle(b.x-2f,b.y-2f,3f,p)
+        }
         bullets.filter{it.x>=camera-40f && it.x<=camera+sw+40f}.forEach { b ->
             p.color=Color.rgb(255,236,105); c.drawRoundRect(b.x-13f,b.y-4f,b.x+13f,b.y+4f,4f,4f,p)
             p.color=Color.WHITE; c.drawCircle(b.x+if(b.vx>0) 7f else -7f,b.y,3f,p)
@@ -350,21 +454,52 @@ class EarthRescueView(context: Context) : View(context) {
         p.color=Color.rgb(174,245,104); c.drawOval(x-7f,y-30f,x+7f,y-20f,p)
     }
 
-    // y is the exact platform surface; both enemy designs are drawn up from their feet.
+    // Each chapter has its own enemy silhouette. y marks the floor under its feet.
     private fun drawEnemy(c: Canvas,x:Float,y:Float,type:EnemyType) {
-        if(type==EnemyType.WALKER) {
-            p.color=Color.rgb(86,50,45); c.drawRoundRect(x-23f,y-43f,x+23f,y-7f,10f,10f,p)
-            p.color=Color.rgb(255,174,73); c.drawCircle(x,y-44f,15f,p)
-            p.color=Color.WHITE; c.drawCircle(x-7f,y-46f,5f,p); c.drawCircle(x+7f,y-46f,5f,p)
-            p.color=Color.rgb(30,35,45); c.drawCircle(x-7f,y-46f,2f,p); c.drawCircle(x+7f,y-46f,2f,p)
-            p.color=Color.rgb(45,40,42); c.drawRect(x-15f,y-8f,x-8f,y,p); c.drawRect(x+8f,y-8f,x+15f,y,p)
-            return
+        when(type) {
+            EnemyType.BLOB -> {
+                p.color=Color.rgb(91,68,58); c.drawOval(x-26f,y-38f,x+26f,y-1f,p)
+                p.color=Color.rgb(190,104,75); c.drawOval(x-22f,y-44f,x+22f,y-8f,p)
+                p.color=Color.WHITE; c.drawCircle(x-9f,y-28f,6f,p); c.drawCircle(x+9f,y-28f,6f,p)
+                p.color=Color.rgb(28,38,51); c.drawCircle(x-8f,y-28f,2.5f,p); c.drawCircle(x+10f,y-28f,2.5f,p)
+            }
+            EnemyType.WALKER -> {
+                p.color=Color.rgb(86,50,45); c.drawRoundRect(x-23f,y-43f,x+23f,y-7f,10f,10f,p)
+                p.color=Color.rgb(255,174,73); c.drawCircle(x,y-44f,15f,p)
+                p.color=Color.WHITE; c.drawCircle(x-7f,y-46f,5f,p); c.drawCircle(x+7f,y-46f,5f,p)
+                p.color=Color.rgb(30,35,45); c.drawCircle(x-7f,y-46f,2f,p); c.drawCircle(x+7f,y-46f,2f,p)
+                p.color=Color.rgb(45,40,42); c.drawRect(x-15f,y-8f,x-8f,y,p); c.drawRect(x+8f,y-8f,x+15f,y,p)
+            }
+            EnemyType.SCORPION -> {
+                p.color=Color.rgb(174,74,35); c.drawRoundRect(x-28f,y-30f,x+28f,y-5f,12f,12f,p)
+                p.color=Color.rgb(255,177,70); c.drawCircle(x-13f,y-29f,7f,p); c.drawCircle(x+13f,y-29f,7f,p)
+                p.color=Color.rgb(64,39,35); c.drawLine(x+18f,y-21f,x+36f,y-47f,p); c.drawLine(x+36f,y-47f,x+45f,y-38f,p)
+                p.color=Color.WHITE; c.drawCircle(x-9f,y-22f,4f,p); c.drawCircle(x+9f,y-22f,4f,p)
+            }
+            EnemyType.GOLEM -> {
+                p.color=Color.rgb(85,145,185); c.drawRoundRect(x-28f,y-51f,x+28f,y-2f,8f,8f,p)
+                p.color=Color.rgb(181,226,250); val horn=Path(); horn.moveTo(x-23f,y-45f); horn.lineTo(x-34f,y-62f); horn.lineTo(x-10f,y-49f); horn.close(); c.drawPath(horn,p)
+                val horn2=Path(); horn2.moveTo(x+23f,y-45f); horn2.lineTo(x+34f,y-62f); horn2.lineTo(x+10f,y-49f); horn2.close(); c.drawPath(horn2,p)
+                p.color=Color.rgb(255,231,124); c.drawCircle(x-10f,y-34f,4f,p); c.drawCircle(x+10f,y-34f,4f,p)
+                p.color=Color.rgb(40,78,112); c.drawRect(x-18f,y-3f,x-7f,y,p); c.drawRect(x+7f,y-3f,x+18f,y,p)
+            }
+            EnemyType.DRONE -> {
+                p.color=Color.rgb(66,83,104); c.drawRoundRect(x-28f,y-44f,x+28f,y-13f,14f,14f,p)
+                p.color=Color.rgb(107,231,198); c.drawCircle(x,y-29f,11f,p)
+                p.color=Color.rgb(41,52,68); c.drawLine(x-35f,y-48f,x+35f,y-48f,p)
+                c.drawCircle(x-35f,y-48f,8f,p); c.drawCircle(x+35f,y-48f,8f,p)
+                p.color=Color.rgb(245,112,92); c.drawCircle(x,y-9f,5f,p)
+                p.color=Color.rgb(50,60,78); c.drawRect(x-19f,y-14f,x-12f,y,p); c.drawRect(x+12f,y-14f,x+19f,y,p)
+            }
+            EnemyType.SENTINEL -> {
+                val body=Path(); body.moveTo(x,y-61f); body.lineTo(x+28f,y-18f); body.lineTo(x+17f,y-3f); body.lineTo(x-17f,y-3f); body.lineTo(x-28f,y-18f); body.close()
+                p.color=Color.rgb(132,84,190); c.drawPath(body,p)
+                val wing=Path(); wing.moveTo(x-13f,y-28f); wing.lineTo(x-48f,y-44f); wing.lineTo(x-34f,y-7f); wing.close(); c.drawPath(wing,p)
+                val wing2=Path(); wing2.moveTo(x+13f,y-28f); wing2.lineTo(x+48f,y-44f); wing2.lineTo(x+34f,y-7f); wing2.close(); c.drawPath(wing2,p)
+                p.color=Color.rgb(255,231,128); c.drawCircle(x,y-30f,6f,p)
+                p.color=Color.rgb(42,34,65); c.drawRect(x-11f,y-4f,x-5f,y,p); c.drawRect(x+5f,y-4f,x+11f,y,p)
+            }
         }
-        p.color=Color.rgb(91,68,58); c.drawOval(x-26f,y-38f,x+26f,y-1f,p)
-        p.color=Color.rgb(190,104,75); c.drawOval(x-22f,y-44f,x+22f,y-8f,p)
-        p.color=Color.WHITE; c.drawCircle(x-9f,y-28f,6f,p); c.drawCircle(x+9f,y-28f,6f,p)
-        p.color=Color.rgb(28,38,51); c.drawCircle(x-8f,y-28f,2.5f,p); c.drawCircle(x+10f,y-28f,2.5f,p)
-        p.color=Color.rgb(75,47,45); c.drawOval(x-12f,y-15f,x+12f,y-9f,p)
     }
     private fun drawHeart(c:Canvas,x:Float,y:Float,size:Float) {
         val path=Path(); path.moveTo(x,y+size*.7f); path.cubicTo(x-size*1.5f,y-size*.2f,x-size*.8f,y-size,x,y-size*.35f); path.cubicTo(x+size*.8f,y-size,x+size*1.5f,y-size*.2f,x,y+size*.7f); p.color=Color.rgb(255,82,111); c.drawPath(path,p)
