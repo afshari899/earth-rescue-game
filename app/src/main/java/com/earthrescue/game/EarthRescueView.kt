@@ -48,6 +48,7 @@ class EarthRescueView(context: Context) : View(context) {
     private var moveRight = false
     private var jumpHeld = false
     private var jumpQueued = false
+    private var jumpBuffer = 0f
     private var lastFrame = 0L
     private var elapsed = 0f
     private val platforms = mutableListOf<Platform>()
@@ -137,13 +138,23 @@ class EarthRescueView(context: Context) : View(context) {
 
     private fun update(dt: Float) {
         elapsed+=dt
-        val speed=520f
         val direction=(if(moveRight) 1f else 0f)-(if(moveLeft) 1f else 0f)
-        if(direction!=0f) { vx=direction*speed; facing=direction }
-        else vx*=.78f
-        if(jumpQueued && grounded) { vy=-850f; grounded=false; jumpQueued=false; tone.startTone(ToneGenerator.TONE_PROP_BEEP,55) }
+        if(direction!=0f) {
+            val targetSpeed=620f*direction
+            vx += (targetSpeed-vx)*(18f*dt).coerceAtMost(1f)
+            facing=direction
+        } else {
+            vx *= exp(-10f*dt)
+            if(abs(vx)<8f) vx=0f
+        }
+        if(jumpQueued) jumpBuffer=0.14f
         jumpQueued=false
-        vy=(vy+2100f*dt).coerceAtMost(1150f)
+        jumpBuffer=(jumpBuffer-dt).coerceAtLeast(0f)
+        if(jumpBuffer>0f && grounded) {
+            vy=-900f; grounded=false; jumpBuffer=0f
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP,55)
+        }
+        vy=(vy+1900f*dt).coerceAtMost(1150f)
         val oldY=py
         px=(px+vx*dt).coerceIn(0f,worldWidth-45f)
         py+=vy*dt
@@ -204,7 +215,7 @@ class EarthRescueView(context: Context) : View(context) {
     private fun drawWorld(c: Canvas) {
         c.save(); c.translate(-camera,0f)
         // ground/platforms with grass, dirt layers and stones
-        platforms.forEach { pl ->
+        platforms.asSequence().filter { it.x+it.width>=camera-80f && it.x<=camera+sw+80f }.forEach { pl ->
             round(c,RectF(pl.x,pl.y,pl.x+pl.width,pl.y+pl.height),14f,ground[level-1])
             round(c,RectF(pl.x,pl.y,pl.x+pl.width,pl.y+18f),9f,Color.rgb(94,205,111))
             p.color=Color.argb(65,20,35,28)
@@ -213,7 +224,7 @@ class EarthRescueView(context: Context) : View(context) {
         // flag and goal arch
         round(c,RectF(worldWidth-120f,sh*.28f,worldWidth-105f,sh*.73f),5f,Color.WHITE)
         val flag=Path(); flag.moveTo(worldWidth-105f,sh*.3f); flag.lineTo(worldWidth-18f,sh*.35f); flag.lineTo(worldWidth-105f,sh*.42f); flag.close(); p.color=Color.rgb(255,214,78); c.drawPath(flag,p)
-        pickups.filter{!it.taken}.forEach { item ->
+        pickups.asSequence().filter{!it.taken && it.x>=camera-60f && it.x<=camera+sw+60f}.forEach { item ->
             val bob=sin(elapsed*4f+item.x*.03f)*6f
             when(item.kind) {
                 Pickup.COIN -> { p.color=Color.rgb(255,197,47); c.drawCircle(item.x,item.y+bob,17f,p); p.color=Color.rgb(255,239,137); p.style=Paint.Style.STROKE; p.strokeWidth=4f; c.drawCircle(item.x,item.y+bob,11f,p); p.style=Paint.Style.FILL }
@@ -222,8 +233,8 @@ class EarthRescueView(context: Context) : View(context) {
                 Pickup.SHIELD -> { p.color=Color.rgb(65,218,248); p.style=Paint.Style.STROKE; p.strokeWidth=5f; c.drawCircle(item.x,item.y+bob,19f,p); p.style=Paint.Style.FILL; text(c,"✦",item.x,item.y+bob+7f,22f,Color.WHITE) }
             }
         }
-        enemies.filter{it.alive}.forEach { drawEnemy(c,it.x,it.y) }
-        particles.forEach { p.color=it.color; p.alpha=(255*(it.life/.45f).coerceIn(0f,1f)).toInt(); c.drawCircle(it.x,it.y,5f,p); p.alpha=255 }
+        enemies.filter{it.alive && it.x>=camera-70f && it.x<=camera+sw+70f}.forEach { drawEnemy(c,it.x,it.y) }
+        particles.filter{it.x>=camera-30f && it.x<=camera+sw+30f}.forEach { p.color=it.color; p.alpha=(255*(it.life/.55f).coerceIn(0f,1f)).toInt(); c.drawCircle(it.x,it.y,5f,p); p.alpha=255 }
         drawHero(c)
         c.restore()
     }
@@ -308,7 +319,8 @@ class EarthRescueView(context: Context) : View(context) {
     private fun hit(name:String,x:Float,y:Float)=buttons[name]?.contains(x,y)==true
 
     override fun onTouchEvent(e:MotionEvent):Boolean {
-        val x=e.x; val y=e.y
+        val actionIndex=e.actionIndex.coerceIn(0,(e.pointerCount-1).coerceAtLeast(0))
+        val x=e.getX(actionIndex); val y=e.getY(actionIndex)
         when(e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if(screen==Screen.PLAY) {
