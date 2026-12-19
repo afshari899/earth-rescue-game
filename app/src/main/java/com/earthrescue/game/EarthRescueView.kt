@@ -33,26 +33,26 @@ class EarthRescueView(context: Context) : View(context) {
     private var endlessSegments = 0
     private var endlessScoreRemainder = 0f
     private var endlessBest = prefs.getInt("endless_best", 0)
-    private var selectedSkin = prefs.getInt("selected_skin", 0).coerceIn(0, 11)
-    private val endlessSkinUnlockScore = 100000
+    private var selectedSkin = prefs.getInt("selected_skin", 0).coerceIn(0, 12)
+    private val endlessSkinUnlockScore = 80000
     private var ownedSkins = (prefs.getStringSet("owned_skins", setOf("0")) ?: setOf("0")).toMutableSet()
     private var campaignComplete = prefs.getBoolean("campaign_complete", false)
     private val skinNames = arrayOf(
         "سبز پیش‌فرض", "آبی یخی", "طلایی", "بنفش", "آتشین",
-        "جوکر", "ابرقهرمان", "مسی", "رونالدو", "پادشاه", "نینجا", "شبح آذرخش"
+        "جوکر", "ابرقهرمان", "مسی", "رونالدو", "پادشاه", "نینجا", "شبح آذرخش", "شعله نارنجی"
     )
-    private val skinPrices = intArrayOf(0,80,150,240,350,500,650,750,750,0,450,0)
+    private val skinPrices = intArrayOf(0,80,150,240,350,500,650,750,750,0,450,0,25000)
     private val skinBodies = intArrayOf(
         Color.rgb(29,174,128), Color.rgb(55,145,220), Color.rgb(219,153,42), Color.rgb(139,87,198), Color.rgb(211,76,57),
-        Color.rgb(95,48,145), Color.rgb(34,57,104), Color.rgb(22,51,132), Color.rgb(238,239,244), Color.rgb(214,174,60), Color.rgb(39,44,55), Color.rgb(26,42,67)
+        Color.rgb(95,48,145), Color.rgb(34,57,104), Color.rgb(22,51,132), Color.rgb(238,239,244), Color.rgb(214,174,60), Color.rgb(39,44,55), Color.rgb(26,42,67), Color.rgb(238,105,24)
     )
     private val skinCaps = intArrayOf(
         Color.rgb(238,91,67), Color.rgb(80,224,245), Color.rgb(255,217,90), Color.rgb(218,161,255), Color.rgb(70,42,45),
-        Color.rgb(55,186,91), Color.rgb(205,54,64), Color.rgb(165,20,47), Color.rgb(232,232,240), Color.rgb(255,224,111), Color.rgb(244,119,38), Color.rgb(66,232,255)
+        Color.rgb(55,186,91), Color.rgb(205,54,64), Color.rgb(165,20,47), Color.rgb(232,232,240), Color.rgb(255,224,111), Color.rgb(244,119,38), Color.rgb(66,232,255), Color.rgb(255,176,35)
     )
     private val skinAccents = intArrayOf(
         Color.TRANSPARENT, Color.WHITE, Color.WHITE, Color.rgb(225,193,255), Color.rgb(255,203,69),
-        Color.rgb(65,207,93), Color.rgb(255,207,65), Color.rgb(170,24,51), Color.rgb(229,190,69), Color.rgb(255,238,168), Color.rgb(243,120,40), Color.rgb(115,248,255)
+        Color.rgb(65,207,93), Color.rgb(255,207,65), Color.rgb(170,24,51), Color.rgb(229,190,69), Color.rgb(255,238,168), Color.rgb(243,120,40), Color.rgb(115,248,255), Color.rgb(255,224,112)
     )
     private var sw = 1f
     private var sh = 1f
@@ -93,7 +93,7 @@ class EarthRescueView(context: Context) : View(context) {
     private val bullets = mutableListOf<Bullet>()
     private val particles = mutableListOf<Particle>()
     private val buttons = HashMap<String, RectF>()
-    private val random = Random(82)
+    private val random = Random.Default
     private val sky = intArrayOf(Color.rgb(99,190,235), Color.rgb(255,173,104), Color.rgb(57,95,142), Color.rgb(105,188,153), Color.rgb(37,54,93), Color.rgb(125,94,170), Color.rgb(45,126,150), Color.rgb(190,110,125), Color.rgb(72,112,76), Color.rgb(35,47,83))
     private val ground = intArrayOf(Color.rgb(75,166,91), Color.rgb(190,119,63), Color.rgb(91,110,143), Color.rgb(59,145,111), Color.rgb(82,91,126), Color.rgb(119,85,155), Color.rgb(49,142,151), Color.rgb(176,87,104), Color.rgb(93,135,72), Color.rgb(59,68,105))
     private val chapterNames = arrayOf("جنگل سبز", "بیابان داغ", "کوهستان یخی", "شهر پاک", "جزیره آسمانی")
@@ -308,7 +308,7 @@ class EarthRescueView(context: Context) : View(context) {
         val heightRange=when(chapter) { 0->.10f; 1->.075f; 2->.17f; 3->.09f; else->.19f }
         while(endX<worldWidth) {
             // Stage 1 is a jump tutorial: the first broad platform is followed by a guaranteed, reachable pit.
-            val gap=when {
+            val gap=if(endlessMode) 0f else when {
                 level==1 && endX==0f -> 0f
                 level==1 && endX>0f && endX<900f -> 112f
                 level==2 && endX>650f && random.nextFloat()<.14f -> 92f
@@ -389,7 +389,7 @@ class EarthRescueView(context: Context) : View(context) {
     }
 
     private fun makeEnemy(x: Float, floorY: Float, direction: Float, type: EnemyType): Enemy {
-        val hp=when { isBoss(type) -> 5; type==EnemyType.GOLEM -> 2; else -> 1 }
+        val hp=when { isBoss(type) -> 8 + chapterIndex()*2; type==EnemyType.GOLEM -> 2; else -> 1 }
         val shooter=type==EnemyType.SCORPION || type==EnemyType.DRONE || type==EnemyType.SENTINEL || type==EnemyType.FLYING_SHOOTER || isBoss(type)
         val cooldown=if(shooter) if(isBoss(type)) 1.0f+random.nextFloat()*.4f else 1.2f+random.nextFloat()*1.1f else 99f
         val flying=type==EnemyType.FLYER || type==EnemyType.FLYING_SHOOTER || type==EnemyType.SKY_BOSS
@@ -401,7 +401,7 @@ class EarthRescueView(context: Context) : View(context) {
         if(!enemy.alive) return
         if(enemy.hp>1) {
             enemy.hp--
-            missionMessage=if(isBoss(enemy.type)) "به رئیس فصل ضربه زدی! جان باقی‌مانده: ${enemy.hp}/5" else "دشمن زره‌دار آسیب دید!"
+            missionMessage=if(isBoss(enemy.type)) "به رئیس فصل ضربه زدی! جان باقی‌مانده: ${enemy.hp}" else "دشمن زره‌دار آسیب دید!"
             missionMessageTime=1.2f
             return
         }
@@ -452,11 +452,11 @@ class EarthRescueView(context: Context) : View(context) {
         val difficulty=endlessDifficulty()
         val chapter=chapterIndex()
         repeat(9) {
-            val gap=if(random.nextFloat()<(.07f+difficulty*.025f)) (65f+difficulty*9f) else 0f
-            val start=x+gap
-            val width=(330f+random.nextFloat()*210f-difficulty*12f).coerceAtLeast(190f)
-            val delta=(random.nextFloat()-.5f)*sh*.16f
-            val y=if(gap==0f) (previousY+delta).coerceIn(sh*.59f,sh*.79f) else (sh*.65f+random.nextFloat()*sh*.11f)
+            val gap=0f
+            val start=x-18f
+            val width=(330f+random.nextFloat()*250f-difficulty*10f).coerceAtLeast(230f)
+            val delta=(random.nextFloat()-.5f)*sh*.075f
+            val y=(previousY+delta).coerceIn(sh*.62f,sh*.78f)
             platforms.add(Platform(start,y,width,sh*.4f))
             var coinX=start+65f
             while(coinX<start+width-25f) {
@@ -536,14 +536,14 @@ class EarthRescueView(context: Context) : View(context) {
             py=landing!!.y-17f; vy=0f; grounded=true
         } else if(oldSupport!=null && vy>=0f) {
             // Sweep across adjacent platforms even if a frame crosses their narrow shared edge.
-            val nextSupport=platforms.firstOrNull { px+22f>it.x && px-22f<it.x+it.width }
+            val nextSupport=platforms.filter { px+24f>=it.x && px-24f<=it.x+it.width }.minByOrNull { abs(it.x-oldSupport.x) }
             if(nextSupport!=null) {
                 val seamGap=when {
                     oldSupport.x+oldSupport.width<=nextSupport.x -> nextSupport.x-(oldSupport.x+oldSupport.width)
                     nextSupport.x+nextSupport.width<=oldSupport.x -> oldSupport.x-(nextSupport.x+nextSupport.width)
                     else -> 0f
                 }
-                if(seamGap<=2f && abs(nextSupport.y-oldSupport.y)<=48f) {
+                if(seamGap<=24f && abs(nextSupport.y-oldSupport.y)<=48f) {
                     py=nextSupport.y-17f; vy=0f; grounded=true
                 }
             }
@@ -638,15 +638,15 @@ class EarthRescueView(context: Context) : View(context) {
                         } else if(e.type==EnemyType.SENTINEL) enemyBullets.add(EnemyBullet(e.x,e.y-55f,horizontal*(speed*.88f),vertical-35f))
                         e.attackCooldown=when(e.type) {
                             EnemyType.FOREST_BOSS -> 1.75f
-                            EnemyType.DESERT_BOSS -> 1.25f
-                            EnemyType.ICE_BOSS -> 2.0f
+                            EnemyType.DESERT_BOSS -> 1.45f
+                            EnemyType.ICE_BOSS -> 1.35f
                             EnemyType.CITY_BOSS -> 1.15f
-                            EnemyType.SKY_BOSS -> 1.35f
+                            EnemyType.SKY_BOSS -> 0.95f
                             EnemyType.SCORPION -> 2.2f
                             EnemyType.DRONE -> 1.65f
                             EnemyType.FLYING_SHOOTER -> 1.8f
                             else -> 1.35f
-                        }/(if(endlessMode) endlessDifficulty().coerceAtMost(2.2f) else 1f)+random.nextFloat()*.5f
+                        }/(if(endlessMode) endlessDifficulty().coerceAtMost(2.2f) else 1f)+random.nextFloat()*.45f
                     }
                 }
                 val enemyHitBox=when {
@@ -990,7 +990,7 @@ class EarthRescueView(context: Context) : View(context) {
         val l=RectF(sw*.34f,sh*.47f,sw*.66f,sh*.57f); round(c,l,20f,Color.argb(210,255,255,255)); text(c,"انتخاب فصل‌ها",sw/2f,sh*.535f,20f,Color.rgb(20,54,75)); buttons["levels"]=l
         val endless=RectF(sw*.34f,sh*.60f,sw*.66f,sh*.70f); round(c,endless,20f,Color.rgb(80,151,225)); text(c,"حالت بی‌پایان",sw/2f,sh*.665f,21f,Color.WHITE); buttons["endless"]=endless
         val shop=RectF(sw*.34f,sh*.73f,sw*.66f,sh*.83f); round(c,shop,20f,Color.rgb(244,190,70)); text(c,"فروشگاه اسکین",sw/2f,sh*.795f,20f,Color.rgb(54,39,12)); buttons["shop"]=shop
-        text(c,"اسکین کمیاب: ۱۰۰٬۰۰۰ امتیاز در بی‌پایان",sw/2f,sh*.88f,15f,Color.rgb(150,240,255))
+        text(c,"اسکین کمیاب: ۸۰٬۰۰۰ امتیاز در بی‌پایان",sw/2f,sh*.88f,15f,Color.rgb(150,240,255))
         text(c,"رکورد بی‌پایان: $endlessBest   •   سکه‌ها: $coins",sw/2f,sh*.94f,17f)
     }
 
@@ -998,11 +998,11 @@ class EarthRescueView(context: Context) : View(context) {
         text(c,"فروشگاه اسکین",sw/2f,sh*.10f,30f)
         text(c,"سکه‌ها: $coins",sw/2f,sh*.18f,17f,Color.rgb(255,224,123))
         for(i in skinNames.indices) {
-            val col=i%6
-            val row=i/6
-            val left=sw*.02f+col*sw*.16f
-            val top=sh*.23f+row*sh*.36f
-            val rect=RectF(left,top,left+sw*.145f,top+sh*.32f)
+            val col=i%7
+            val row=i/7
+            val left=sw*.01f+col*sw*.14f
+            val top=sh*.22f+row*sh*.34f
+            val rect=RectF(left,top,left+sw*.13f,top+sh*.30f)
             val owned=i.toString() in ownedSkins || (i==9 && campaignComplete)
             val selected=i==selectedSkin
             round(c,rect,14f,if(selected) Color.rgb(36,105,87) else Color.argb(205,17,45,68))
@@ -1024,7 +1024,7 @@ class EarthRescueView(context: Context) : View(context) {
                 val bolt=Path(); bolt.moveTo(rect.centerX()+9f,top+8f); bolt.lineTo(rect.centerX()-2f,top+32f); bolt.lineTo(rect.centerX()+7f,top+32f); bolt.lineTo(rect.centerX()-9f,top+57f); bolt.lineTo(rect.centerX()-3f,top+36f); bolt.lineTo(rect.centerX()-11f,top+36f); bolt.close()
                 p.color=Color.rgb(150,250,255); c.drawPath(bolt,p)
             }
-            text(c,skinNames[i],rect.centerX(),top+132f,12f)
+            text(c,skinNames[i],rect.centerX(),top+132f,11f)
             val status=when {
                 selected -> "انتخاب شده"
                 i==9 && !campaignComplete -> "پایان ۲۵ مرحله"
