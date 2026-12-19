@@ -1032,10 +1032,27 @@ class EarthRescueView(context: Context) : View(context) {
     }
 
     private fun drawControls(c:Canvas) {
-        val y=sh-94f
-        buttons["left"]=RectF(22f,y,112f,sh-18f); buttons["right"]=RectF(124f,y,214f,sh-18f); buttons["jump"]=RectF(sw-142f,y-18f,sw-22f,sh-10f)
-        round(c,buttons["left"]!!,22f,Color.argb(110,255,255,255)); round(c,buttons["right"]!!,22f,Color.argb(110,255,255,255)); round(c,buttons["jump"]!!,34f,Color.argb(180,45,199,151))
-        text(c,"◀",67f,y+48f,31f,Color.WHITE); text(c,"▶",169f,y+48f,31f,Color.WHITE); text(c,"پرش",sw-82f,y+43f,22f,Color.WHITE)
+        // Controls use dp-based sizing so they remain finger-friendly on high-density phones.
+        val d=resources.displayMetrics.density.coerceAtLeast(1f)
+        val margin=14f*d
+        val gap=10f*d
+        val buttonW=76f*d
+        val buttonH=74f*d
+        val y=sh-margin-buttonH
+        val left=RectF(margin,y,margin+buttonW,y+buttonH)
+        val right=RectF(margin+buttonW+gap,y,margin+buttonW*2f+gap,y+buttonH)
+        val jumpW=96f*d
+        val jumpH=78f*d
+        val jump=RectF(sw-margin-jumpW,sh-margin-jumpH,sw-margin,sh-margin)
+        buttons["left"]=left
+        buttons["right"]=right
+        buttons["jump"]=jump
+        round(c,left,19f*d,Color.argb(155,20,45,66))
+        round(c,right,19f*d,Color.argb(155,20,45,66))
+        round(c,jump,25f*d,Color.argb(210,24,164,119))
+        text(c,"◀",left.centerX(),left.centerY()+11f*d,30f*d,Color.WHITE)
+        text(c,"▶",right.centerX(),right.centerY()+11f*d,30f*d,Color.WHITE)
+        text(c,"پرش",jump.centerX(),jump.centerY()+8f*d,21f*d,Color.WHITE)
     }
 
     private fun drawMenu(c:Canvas) {
