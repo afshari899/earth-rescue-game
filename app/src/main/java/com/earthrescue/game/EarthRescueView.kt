@@ -18,7 +18,7 @@ class EarthRescueView(context: Context) : View(context) {
     private val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 55)
     private enum class Screen { MENU, LEVELS, SHOP, PLAY, PAUSE, WIN, OVER }
     private enum class Pickup { COIN, HEART, SHIELD, CRYSTAL }
-    private enum class EnemyType { BLOB, WALKER, SCORPION, GOLEM, DRONE, SENTINEL, FLYER, FLYING_SHOOTER }
+    private enum class EnemyType { BLOB, WALKER, SCORPION, GOLEM, DRONE, SENTINEL, FLYER, FLYING_SHOOTER, FOREST_BOSS, DESERT_BOSS, ICE_BOSS, CITY_BOSS, SKY_BOSS }
     private data class Platform(val x: Float, val y: Float, val width: Float, val height: Float)
     private data class PickupItem(var x: Float, var y: Float, val kind: Pickup, var taken: Boolean = false)
     private data class Enemy(var x: Float, var y: Float, var direction: Float, val type: EnemyType = EnemyType.BLOB, var hp: Int = 1, var attackCooldown: Float = 1f, var alive: Boolean = true, val flying: Boolean = false, var flightBaseY: Float = y)
@@ -97,6 +97,7 @@ class EarthRescueView(context: Context) : View(context) {
     private val sky = intArrayOf(Color.rgb(99,190,235), Color.rgb(255,173,104), Color.rgb(57,95,142), Color.rgb(105,188,153), Color.rgb(37,54,93), Color.rgb(125,94,170), Color.rgb(45,126,150), Color.rgb(190,110,125), Color.rgb(72,112,76), Color.rgb(35,47,83))
     private val ground = intArrayOf(Color.rgb(75,166,91), Color.rgb(190,119,63), Color.rgb(91,110,143), Color.rgb(59,145,111), Color.rgb(82,91,126), Color.rgb(119,85,155), Color.rgb(49,142,151), Color.rgb(176,87,104), Color.rgb(93,135,72), Color.rgb(59,68,105))
     private val chapterNames = arrayOf("جنگل سبز", "بیابان داغ", "کوهستان یخی", "شهر پاک", "جزیره آسمانی")
+    private val bossNames = arrayOf("نگهبان ریشه‌ها", "سلطان عقرب", "غول یخی", "فرمانده آهنی", "نگهبان آسمان")
     private val levelNames = arrayOf(
         "مسیر جنگلی", "رودخانه پنهان", "پل چوبی", "غار ریشه‌ها", "نگهبان جنگل",
         "شنزار داغ", "ویرانه‌های طلایی", "طوفان شن", "دره مارها", "عقرب بزرگ",
@@ -107,6 +108,7 @@ class EarthRescueView(context: Context) : View(context) {
     private val platformTop = intArrayOf(Color.rgb(94,205,111), Color.rgb(239,184,86), Color.rgb(179,222,247), Color.rgb(118,228,175), Color.rgb(132,207,255))
     private fun chapterIndex() = if(endlessMode) ((endlessSegments / 12) % 5) else ((level - 1) / 5).coerceIn(0, 4)
     private fun endlessDifficulty() = (1f + score / 650f).coerceIn(1f, 4f)
+    private fun isBoss(type: EnemyType) = type==EnemyType.FOREST_BOSS || type==EnemyType.DESERT_BOSS || type==EnemyType.ICE_BOSS || type==EnemyType.CITY_BOSS || type==EnemyType.SKY_BOSS
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -357,6 +359,19 @@ class EarthRescueView(context: Context) : View(context) {
         worldWidth=endX+420f
         platforms.add(Platform(worldWidth-420f,previousY,420f,sh*.4f))
         pickups.add(PickupItem(worldWidth-180f,previousY-105f,Pickup.COIN))
+        if(level%5==0) {
+            val bossType=when(chapter) {
+                0 -> EnemyType.FOREST_BOSS
+                1 -> EnemyType.DESERT_BOSS
+                2 -> EnemyType.ICE_BOSS
+                3 -> EnemyType.CITY_BOSS
+                else -> EnemyType.SKY_BOSS
+            }
+            val arenaTarget=worldWidth-850f
+            val arena=platforms.minByOrNull { abs((it.x+it.width*.5f)-arenaTarget) } ?: platforms.last()
+            val bossX=(arena.x+arena.width*.5f).coerceIn(arena.x+55f,arena.x+arena.width-55f)
+            enemies.add(makeEnemy(bossX,arena.y,-1f,bossType))
+        }
         targetCrystals=pickups.count { it.kind==Pickup.CRYSTAL }.coerceAtLeast(1)
         px=100f; py=sh*.4f; vx=0f; vy=0f; camera=0f; grounded=false; shield=0f; invulnerable=1.5f; elapsed=0f; shootCooldown=1.2f
         safeX=px
@@ -367,14 +382,17 @@ class EarthRescueView(context: Context) : View(context) {
         } else if(level==2) {
             missionMessage="این مرحله کمی سخت‌تر است؛ مراقب دشمن باش!"
             missionMessageTime=3.5f
+        } else if(level%5==0) {
+            missionMessage="نبرد پایانی فصل: ${bossNames[chapter]}! خروجی پس از شکست رئیس باز می‌شود."
+            missionMessageTime=5f
         }
     }
 
     private fun makeEnemy(x: Float, floorY: Float, direction: Float, type: EnemyType): Enemy {
-        val hp=if(type==EnemyType.GOLEM) 2 else 1
-        val shooter=type==EnemyType.SCORPION || type==EnemyType.DRONE || type==EnemyType.SENTINEL || type==EnemyType.FLYING_SHOOTER
-        val cooldown=if(shooter) 1.2f+random.nextFloat()*1.1f else 99f
-        val flying=type==EnemyType.FLYER || type==EnemyType.FLYING_SHOOTER
+        val hp=when { isBoss(type) -> 5; type==EnemyType.GOLEM -> 2; else -> 1 }
+        val shooter=type==EnemyType.SCORPION || type==EnemyType.DRONE || type==EnemyType.SENTINEL || type==EnemyType.FLYING_SHOOTER || isBoss(type)
+        val cooldown=if(shooter) if(isBoss(type)) 1.0f+random.nextFloat()*.4f else 1.2f+random.nextFloat()*1.1f else 99f
+        val flying=type==EnemyType.FLYER || type==EnemyType.FLYING_SHOOTER || type==EnemyType.SKY_BOSS
         val flightY=floorY-78f-random.nextFloat()*20f
         return Enemy(x,if(flying) flightY else floorY,direction,type,hp,cooldown,true,flying,flightY)
     }
@@ -383,12 +401,17 @@ class EarthRescueView(context: Context) : View(context) {
         if(!enemy.alive) return
         if(enemy.hp>1) {
             enemy.hp--
-            missionMessage="دشمن زره‌دار آسیب دید!"
-            missionMessageTime=1f
+            missionMessage=if(isBoss(enemy.type)) "به رئیس فصل ضربه زدی! جان باقی‌مانده: ${enemy.hp}/5" else "دشمن زره‌دار آسیب دید!"
+            missionMessageTime=1.2f
             return
         }
         enemy.alive=false
-        score+=points
+        score+=if(isBoss(enemy.type)) 250 else points
+        if(isBoss(enemy.type)) {
+            repeat(5) { i -> pickups.add(PickupItem(enemy.x+(i-2)*34f,enemy.y-72f,Pickup.COIN)) }
+            missionMessage="رئیس فصل شکست خورد! +۲۵۰ امتیاز و ۵ سکه"
+            missionMessageTime=3.5f
+        }
         val dropChance=when(enemy.type) {
             EnemyType.BLOB, EnemyType.WALKER, EnemyType.FLYER -> .72f
             EnemyType.GOLEM, EnemyType.SENTINEL -> .9f
@@ -563,9 +586,10 @@ class EarthRescueView(context: Context) : View(context) {
                         EnemyType.GOLEM -> 72f+level*5f
                         EnemyType.DRONE -> 165f+level*8f
                         EnemyType.SENTINEL -> 155f+level*9f
+                        EnemyType.FOREST_BOSS, EnemyType.DESERT_BOSS, EnemyType.ICE_BOSS, EnemyType.CITY_BOSS, EnemyType.SKY_BOSS -> 62f+level*2f
                         else -> 100f+level*7f
                     }*difficulty
-                    if(e.type==EnemyType.WALKER || e.type==EnemyType.DRONE || e.type==EnemyType.SENTINEL) {
+                    if(e.type==EnemyType.WALKER || e.type==EnemyType.DRONE || e.type==EnemyType.SENTINEL || isBoss(e.type)) {
                         if(abs(px-e.x)<650f) e.direction=if(px<e.x) -1f else 1f
                     }
                     e.x=(e.x+e.direction*chaseSpeed*dt).coerceIn(minX,maxX)
@@ -581,7 +605,7 @@ class EarthRescueView(context: Context) : View(context) {
                 }
 
                 // Desert, city and sky enemies fire aimed shots at the player.
-                if(e.type==EnemyType.SCORPION || e.type==EnemyType.DRONE || e.type==EnemyType.SENTINEL || e.type==EnemyType.FLYING_SHOOTER) {
+                if(e.type==EnemyType.SCORPION || e.type==EnemyType.DRONE || e.type==EnemyType.SENTINEL || e.type==EnemyType.FLYING_SHOOTER || isBoss(e.type)) {
                     e.attackCooldown-=dt
                     if(e.attackCooldown<=0f && abs(px-e.x)<600f && abs(py-e.y)<260f) {
                         val dx=(px-e.x).coerceIn(-600f,600f)
@@ -590,13 +614,34 @@ class EarthRescueView(context: Context) : View(context) {
                             EnemyType.SCORPION -> 330f+level*7f
                             EnemyType.DRONE -> 390f+level*8f
                             EnemyType.FLYING_SHOOTER -> 420f+level*8f
+                            EnemyType.FOREST_BOSS -> 360f+level*6f
+                            EnemyType.DESERT_BOSS -> 470f+level*7f
+                            EnemyType.ICE_BOSS -> 320f+level*5f
+                            EnemyType.CITY_BOSS -> 500f+level*7f
+                            EnemyType.SKY_BOSS -> 430f+level*6f
                             else -> 440f+level*9f
                         }*(if(endlessMode) endlessDifficulty() else 1f)
                         val horizontal=if(dx>=0f) 1f else -1f
                         val vertical=(dy/dx.absoluteValue.coerceAtLeast(1f)*speed).coerceIn(-190f,190f)
-                        enemyBullets.add(EnemyBullet(e.x,if(e.flying) e.y+8f else e.y-38f,horizontal*speed,vertical))
-                        if(e.type==EnemyType.SENTINEL) enemyBullets.add(EnemyBullet(e.x,e.y-55f,horizontal*(speed*.88f),vertical-35f))
+                        val shotY=if(e.flying) e.y+8f else e.y-38f
+                        enemyBullets.add(EnemyBullet(e.x,shotY,horizontal*speed,vertical))
+                        if(isBoss(e.type)) {
+                            val spread=when(e.type) {
+                                EnemyType.FOREST_BOSS -> 85f
+                                EnemyType.DESERT_BOSS -> 125f
+                                EnemyType.ICE_BOSS -> 65f
+                                EnemyType.CITY_BOSS -> 105f
+                                else -> 145f
+                            }
+                            enemyBullets.add(EnemyBullet(e.x,shotY,horizontal*speed*.92f,(vertical-spread).coerceIn(-280f,280f)))
+                            enemyBullets.add(EnemyBullet(e.x,shotY,horizontal*speed*.92f,(vertical+spread).coerceIn(-280f,280f)))
+                        } else if(e.type==EnemyType.SENTINEL) enemyBullets.add(EnemyBullet(e.x,e.y-55f,horizontal*(speed*.88f),vertical-35f))
                         e.attackCooldown=when(e.type) {
+                            EnemyType.FOREST_BOSS -> 1.75f
+                            EnemyType.DESERT_BOSS -> 1.25f
+                            EnemyType.ICE_BOSS -> 2.0f
+                            EnemyType.CITY_BOSS -> 1.15f
+                            EnemyType.SKY_BOSS -> 1.35f
                             EnemyType.SCORPION -> 2.2f
                             EnemyType.DRONE -> 1.65f
                             EnemyType.FLYING_SHOOTER -> 1.8f
@@ -604,9 +649,15 @@ class EarthRescueView(context: Context) : View(context) {
                         }/(if(endlessMode) endlessDifficulty().coerceAtMost(2.2f) else 1f)+random.nextFloat()*.5f
                     }
                 }
-                val enemyHitBox=if(e.flying) RectF(e.x-28f,e.y-27f,e.x+28f,e.y+27f) else RectF(e.x-26f,e.y-50f,e.x+26f,e.y)
+                val enemyHitBox=when {
+                    isBoss(e.type) && e.flying -> RectF(e.x-54f,e.y-44f,e.x+54f,e.y+44f)
+                    isBoss(e.type) -> RectF(e.x-54f,e.y-88f,e.x+54f,e.y)
+                    e.flying -> RectF(e.x-28f,e.y-27f,e.x+28f,e.y+27f)
+                    else -> RectF(e.x-26f,e.y-50f,e.x+26f,e.y)
+                }
+                val enemyTop=if(e.flying) e.y-(if(isBoss(e.type)) 44f else 27f) else e.y-(if(isBoss(e.type)) 88f else 50f)
                 if(hero.intersect(enemyHitBox)) {
-                    if(vy>120f && py+17f<(if(e.flying) e.y+8f else e.y-12f)) {
+                    if(vy>120f && py+17f<enemyTop+12f) {
                         defeatEnemy(e,30)
                         vy=-430f
                     } else if(invulnerable<=0f && shield<=0f) hurt()
@@ -655,7 +706,7 @@ class EarthRescueView(context: Context) : View(context) {
             endlessBest=score
             prefs.edit().putInt("endless_best",endlessBest).apply()
         }
-        if(!endlessMode && px>=worldWidth-120f) {
+        if(!endlessMode && px>=worldWidth-120f && enemies.none { it.alive && isBoss(it.type) }) {
             score+=if(crystals>=targetCrystals) 500 else 100
             missionMessage=if(crystals>=targetCrystals) "ماموریت پاکسازی کامل شد! +۵۰۰" else "مرحله تمام شد؛ بلورهای بیشتری جمع کن!"
             best=max(best,score)
@@ -670,6 +721,12 @@ class EarthRescueView(context: Context) : View(context) {
             }
             edit.apply()
             screen=Screen.WIN
+        }
+        if(!endlessMode && px>=worldWidth-120f && enemies.any { it.alive && isBoss(it.type) }) {
+            px=(worldWidth-320f).coerceAtLeast(0f)
+            vx=0f
+            missionMessage="برای باز شدن خروجی، رئیس فصل را شکست بده!"
+            missionMessageTime=2f
         }
         if(score>best) { best=score; prefs.edit().putInt("best",best).apply() }
     }
@@ -694,6 +751,10 @@ class EarthRescueView(context: Context) : View(context) {
         if(!endlessMode) {
             round(c,RectF(worldWidth-120f,sh*.28f,worldWidth-105f,sh*.73f),5f,Color.WHITE)
             val flag=Path(); flag.moveTo(worldWidth-105f,sh*.3f); flag.lineTo(worldWidth-18f,sh*.35f); flag.lineTo(worldWidth-105f,sh*.42f); flag.close(); p.color=Color.rgb(255,214,78); c.drawPath(flag,p)
+            if(enemies.any { it.alive && isBoss(it.type) }) {
+                p.color=Color.argb(195,255,92,91); c.drawRect(worldWidth-180f,sh*.25f,worldWidth-164f,sh*.78f,p)
+                text(c,"قفل",worldWidth-172f,sh*.22f,16f,Color.WHITE)
+            }
         }
         pickups.asSequence().filter{!it.taken && it.x>=camera-60f && it.x<=camera+sw+60f}.forEach { item ->
             val bob=sin(elapsed*4f+item.x*.03f)*6f
@@ -704,7 +765,7 @@ class EarthRescueView(context: Context) : View(context) {
                 Pickup.SHIELD -> { p.color=Color.rgb(65,218,248); p.style=Paint.Style.STROKE; p.strokeWidth=5f; c.drawCircle(item.x,item.y+bob,19f,p); p.style=Paint.Style.FILL; text(c,"✦",item.x,item.y+bob+7f,22f,Color.WHITE) }
             }
         }
-        enemies.filter{it.alive && it.x>=camera-70f && it.x<=camera+sw+70f}.forEach { drawEnemy(c,it.x,it.y,it.type,it.flying) }
+        enemies.filter{it.alive && it.x>=camera-70f && it.x<=camera+sw+70f}.forEach { drawEnemy(c,it.x,it.y,it.type,it.flying,it.hp) }
         enemyBullets.filter{it.x>=camera-40f && it.x<=camera+sw+40f}.forEach { b ->
             p.color=Color.rgb(255,94,71)
             c.drawCircle(b.x,b.y,8f,p)
@@ -797,7 +858,45 @@ class EarthRescueView(context: Context) : View(context) {
     }
 
     // Each chapter has its own enemy silhouette. Flying creatures are drawn around their airborne centre.
-    private fun drawEnemy(c: Canvas,x:Float,y:Float,type:EnemyType,flying:Boolean=false) {
+    private fun drawEnemy(c: Canvas,x:Float,y:Float,type:EnemyType,flying:Boolean=false,hp:Int=1) {
+        if(isBoss(type)) {
+            when(type) {
+                EnemyType.FOREST_BOSS -> {
+                    p.color=Color.rgb(75,105,53); c.drawRoundRect(x-48f,y-79f,x+48f,y,22f,22f,p)
+                    p.color=Color.rgb(123,158,73); c.drawCircle(x,y-75f,35f,p)
+                    p.color=Color.rgb(55,83,42); c.drawLine(x-39f,y-53f,x-62f,y-23f,p); c.drawLine(x+39f,y-53f,x+62f,y-23f,p)
+                    p.color=Color.rgb(238,197,92); c.drawCircle(x-13f,y-78f,6f,p); c.drawCircle(x+13f,y-78f,6f,p)
+                }
+                EnemyType.DESERT_BOSS -> {
+                    p.color=Color.rgb(163,73,30); c.drawOval(x-53f,y-48f,x+53f,y-4f,p)
+                    p.color=Color.rgb(235,143,51); c.drawOval(x-37f,y-68f,x+37f,y-14f,p)
+                    p.color=Color.rgb(72,43,33); c.drawLine(x+38f,y-35f,x+63f,y-82f,p); c.drawLine(x+63f,y-82f,x+54f,y-96f,p)
+                    c.drawLine(x-37f,y-27f,x-61f,y-10f,p); c.drawLine(x+37f,y-27f,x+61f,y-10f,p)
+                }
+                EnemyType.ICE_BOSS -> {
+                    p.color=Color.rgb(92,151,195); c.drawRoundRect(x-48f,y-91f,x+48f,y,12f,12f,p)
+                    p.color=Color.rgb(205,241,255); val h1=Path(); h1.moveTo(x-34f,y-79f); h1.lineTo(x-53f,y-113f); h1.lineTo(x-13f,y-88f); h1.close(); c.drawPath(h1,p)
+                    val h2=Path(); h2.moveTo(x+34f,y-79f); h2.lineTo(x+53f,y-113f); h2.lineTo(x+13f,y-88f); h2.close(); c.drawPath(h2,p)
+                }
+                EnemyType.CITY_BOSS -> {
+                    p.color=Color.rgb(66,81,104); c.drawRoundRect(x-50f,y-83f,x+50f,y-3f,9f,9f,p)
+                    p.color=Color.rgb(90,235,213); c.drawRoundRect(x-27f,y-69f,x+27f,y-42f,8f,8f,p)
+                    p.color=Color.rgb(190,205,225); c.drawRect(x-64f,y-58f,x-50f,y-18f,p); c.drawRect(x+50f,y-58f,x+64f,y-18f,p)
+                }
+                EnemyType.SKY_BOSS -> {
+                    val wings=Path(); wings.moveTo(x-22f,y-10f); wings.lineTo(x-75f,y-55f); wings.lineTo(x-54f,y+26f); wings.close(); p.color=Color.rgb(137,112,205); c.drawPath(wings,p)
+                    val wing2=Path(); wing2.moveTo(x+22f,y-10f); wing2.lineTo(x+75f,y-55f); wing2.lineTo(x+54f,y+26f); wing2.close(); c.drawPath(wing2,p)
+                    p.color=Color.rgb(91,74,163); c.drawCircle(x,y,43f,p)
+                    p.color=Color.rgb(255,224,132); c.drawCircle(x,y,17f,p)
+                }
+                else -> Unit
+            }
+            p.color=Color.WHITE; c.drawCircle(x-13f,y-52f,6f,p); c.drawCircle(x+13f,y-52f,6f,p)
+            p.color=Color.rgb(22,31,44); c.drawCircle(x-12f,y-52f,2.6f,p); c.drawCircle(x+14f,y-52f,2.6f,p)
+            round(c,RectF(x-46f,y-126f,x+46f,y-114f),5f,Color.rgb(58,35,44))
+            for(i in 0 until 5) round(c,RectF(x-44f+i*18f,y-124f,x-30f+i*18f,y-116f),3f,if(i<hp) Color.rgb(255,83,98) else Color.rgb(92,92,103))
+            return
+        }
         if(flying) {
             val wingSwing=sin(elapsed*14f+x*.02f)*12f
             p.color=if(type==EnemyType.FLYING_SHOOTER) Color.rgb(190,74,102) else Color.rgb(103,83,166)
