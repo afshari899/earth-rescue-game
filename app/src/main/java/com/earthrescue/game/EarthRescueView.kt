@@ -15,7 +15,7 @@ import kotlin.random.Random
 class EarthRescueView(context: Context) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val prefs = context.getSharedPreferences("earth_rescue", Context.MODE_PRIVATE)
-    private val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 55)
+    private val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 35)
     private enum class Screen { MENU, LEVELS, SHOP, PLAY, PAUSE, WIN, OVER }
     private enum class Pickup { COIN, HEART, SHIELD, CRYSTAL }
     private enum class EnemyType { BLOB, WALKER, SCORPION, GOLEM, DRONE, SENTINEL, FLYER, FLYING_SHOOTER, FOREST_BOSS, DESERT_BOSS, ICE_BOSS, CITY_BOSS, SKY_BOSS }
@@ -329,9 +329,9 @@ class EarthRescueView(context: Context) : View(context) {
             }
             var cx=start+75f
             while(cx<start+width-30f) {
-                if(random.nextFloat()<(if(level==1) .38f else .42f)) pickups.add(PickupItem(cx,y-55f-random.nextFloat()*35f,Pickup.COIN))
+                if(random.nextFloat()<.24f) pickups.add(PickupItem(cx,y-55f-random.nextFloat()*35f,Pickup.COIN))
                 if(random.nextFloat()<(.12f+level*.012f)) pickups.add(PickupItem(cx+22f,y-105f,Pickup.CRYSTAL))
-                cx+=if(level==1) 92f else 82f
+                cx+=105f
             }
             if(endX>420f) {
                 val spawnChance=when(level) { 1 -> .08f; 2 -> .30f; else -> (.36f+level*.019f).coerceAtMost(.88f) }
@@ -462,9 +462,9 @@ class EarthRescueView(context: Context) : View(context) {
             platforms.add(Platform(start,y,width,sh*.4f))
             var coinX=start+65f
             while(coinX<start+width-25f) {
-                if(random.nextFloat()<.72f) pickups.add(PickupItem(coinX,y-65f,Pickup.COIN))
+                if(random.nextFloat()<.42f) pickups.add(PickupItem(coinX,y-65f,Pickup.COIN))
                 if(random.nextFloat()<.10f) pickups.add(PickupItem(coinX+15f,y-118f,Pickup.CRYSTAL))
-                coinX+=66f
+                coinX+=92f
             }
             val chance=(.42f+difficulty*.12f).coerceAtMost(.88f)
             if(random.nextFloat()<chance) {
@@ -513,7 +513,7 @@ class EarthRescueView(context: Context) : View(context) {
         jumpBuffer=(jumpBuffer-dt).coerceAtLeast(0f)
         if(jumpBuffer>0f && grounded) {
             vy=-900f; grounded=false; jumpBuffer=0f
-            tone.startTone(ToneGenerator.TONE_PROP_BEEP2,42)
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP2,65)
         }
         vy=(vy+1900f*dt).coerceAtMost(1150f)
         val wasGrounded=grounded
