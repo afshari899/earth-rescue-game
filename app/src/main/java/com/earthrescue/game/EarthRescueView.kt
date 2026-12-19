@@ -3,6 +3,8 @@ package com.earthrescue.game
 import android.content.Context
 import android.graphics.*
 import android.media.AudioManager
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.ToneGenerator
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -14,7 +16,7 @@ class EarthRescueView(context: Context) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val prefs = context.getSharedPreferences("earth_rescue", Context.MODE_PRIVATE)
     private val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 55)
-    private enum class Screen { MENU, LEVELS, PLAY, PAUSE, WIN, OVER }
+    private enum class Screen { MENU, LEVELS, SHOP, PLAY, PAUSE, WIN, OVER }
     private enum class Pickup { COIN, HEART, SHIELD, CRYSTAL }
     private enum class EnemyType { BLOB, WALKER, SCORPION, GOLEM, DRONE, SENTINEL }
     private data class Platform(val x: Float, val y: Float, val width: Float, val height: Float)
@@ -25,6 +27,14 @@ class EarthRescueView(context: Context) : View(context) {
     private data class Particle(var x: Float, var y: Float, var vx: Float, var vy: Float, var life: Float, val color: Int)
 
     private var screen = Screen.MENU
+    private var musicTrack: AudioTrack? = null
+    private var musicReady = false
+    private var selectedSkin = prefs.getInt("selected_skin", 0).coerceIn(0, 4)
+    private var ownedSkins = (prefs.getStringSet("owned_skins", setOf("0")) ?: setOf("0")).toMutableSet()
+    private val skinNames = arrayOf("سبز پیش‌فرض", "آبی یخی", "طلایی", "بنفش", "آتشین")
+    private val skinPrices = intArrayOf(0, 80, 150, 240, 350)
+    private val skinBodies = intArrayOf(Color.rgb(29,174,128), Color.rgb(55,145,220), Color.rgb(219,153,42), Color.rgb(139,87,198), Color.rgb(211,76,57))
+    private val skinCaps = intArrayOf(Color.rgb(238,91,67), Color.rgb(80,224,245), Color.rgb(255,217,90), Color.rgb(218,161,255), Color.rgb(70,42,45))
     private var sw = 1f
     private var sh = 1f
     private var level = 1
@@ -80,10 +90,12 @@ class EarthRescueView(context: Context) : View(context) {
         val dt = if (lastFrame == 0L) 0.016f else ((now-lastFrame)/1000f).coerceIn(0f,0.033f)
         lastFrame = now
         if (screen == Screen.PLAY) update(dt)
+        ensureMusic()
         drawBackground(canvas)
         when (screen) {
             Screen.MENU -> drawMenu(canvas)
             Screen.LEVELS -> drawLevels(canvas)
+            Screen.SHOP -> drawShop(canvas)
             Screen.PLAY -> { drawWorld(canvas); drawHud(canvas); drawControls(canvas) }
             Screen.PAUSE -> { drawWorld(canvas); drawHud(canvas); drawOverlay(canvas,"توقف بازی","ادامه","خروج به منو") }
             Screen.WIN -> { drawWorld(canvas); drawOverlay(canvas,"مرحله کامل شد!","مرحله بعد","انتخاب مرحله") }
@@ -100,21 +112,151 @@ class EarthRescueView(context: Context) : View(context) {
 
     private fun drawBackground(c: Canvas) {
         val idx=chapterIndex()
-        val shader=LinearGradient(0f,0f,0f,sh,sky[idx],Color.rgb(19,42,76),Shader.TileMode.CLAMP)
+        val night=level%2==0
+        val top=if(night) Color.rgb(12,20,48) else sky[idx]
+        val bottom=if(night) Color.rgb(35,42,82) else Color.rgb(19,42,76)
+        val shader=LinearGradient(0f,0f,0f,sh,top,bottom,Shader.TileMode.CLAMP)
         p.shader=shader; c.drawRect(0f,0f,sw,sh,p); p.shader=null
-        // glowing sun and layered parallax hills
-        p.color=Color.argb(80,255,255,220); c.drawCircle(sw*.82f,sh*.18f,sh*.09f,p)
-        p.color=Color.rgb(255,235,167); c.drawCircle(sw*.82f,sh*.18f,sh*.055f,p)
+
+        if(night) {
+            // Crescent moon and a stable field of stars; even-numbered stages are night stages.
+            val mx=sw*.82f; val my=sh*.18f
+            p.color=Color.argb(45,218,231,255); c.drawCircle(mx,my,sh*.085f,p)
+            p.color=Color.rgb(238,244,208); c.drawCircle(mx,my,sh*.052f,p)
+            p.color=top; c.drawCircle(mx+sh*.025f,my-sh*.022f,sh*.045f,p)
+            for(i in 0 until 34) {
+                val sx=((i*97f+23f)%sw)
+                val sy=sh*(.045f+((i*37f)%43f)/100f)
+                val radius=if(i%5==0) 3.2f else 1.8f
+                p.color=Color.argb((145+((i*19)%110)),218,232,255)
+                c.drawCircle(sx,sy+sin(elapsed*.8f+i)*2f,radius,p)
+            }
+        } else {
+            // Warm sun for daytime stages.
+            p.color=Color.argb(75,255,255,220); c.drawCircle(sw*.82f,sh*.18f,sh*.09f,p)
+            p.color=Color.rgb(255,235,167); c.drawCircle(sw*.82f,sh*.18f,sh*.055f,p)
+        }
+
+        // Layered parallax hills.
         for(i in 0..5) {
             val x=((i*sw*.28f-(camera*.12f)% (sw*1.7f))%(sw*1.7f))-sw*.2f
-            p.color=Color.argb(110,25,75,92); val path=Path()
+            p.color=if(night) Color.argb(155,9,24,51) else Color.argb(110,25,75,92)
+            val path=Path()
             path.moveTo(x,sh*.72f); path.quadTo(x+sw*.12f,sh*.42f,x+sw*.25f,sh*.72f); path.lineTo(x+sw*.4f,sh); path.lineTo(x-sw*.1f,sh); path.close(); c.drawPath(path,p)
         }
-        // clouds
-        for(i in 0..5) {
-            val x=((i*sw*.31f-(camera*.2f)%(sw*1.9f))%(sw*1.9f))-sw*.12f
-            p.color=Color.argb(170,255,255,255); c.drawCircle(x,sh*(.17f+(i%3)*.07f),sh*.035f,p); c.drawCircle(x+sh*.04f,sh*(.16f+(i%3)*.07f),sh*.045f,p); c.drawCircle(x+sh*.085f,sh*(.18f+(i%3)*.07f),sh*.032f,p)
+        drawChapterDecor(c,idx,night)
+
+        if(!night) {
+            for(i in 0..5) {
+                val x=((i*sw*.31f-(camera*.2f)%(sw*1.9f))%(sw*1.9f))-sw*.12f
+                p.color=Color.argb(170,255,255,255)
+                c.drawCircle(x,sh*(.17f+(i%3)*.07f),sh*.035f,p)
+                c.drawCircle(x+sh*.04f,sh*(.16f+(i%3)*.07f),sh*.045f,p)
+                c.drawCircle(x+sh*.085f,sh*(.18f+(i%3)*.07f),sh*.032f,p)
+            }
         }
+    }
+
+    private fun drawChapterDecor(c: Canvas, chapter: Int, night: Boolean) {
+        val baseY=sh*.73f
+        for(i in 0..4) {
+            val x=((i*sw*.34f-camera*.28f)%(sw*1.8f)+sw*1.8f)%(sw*1.8f)-sw*.12f
+            when(chapter) {
+                0 -> { // Forest trees
+                    p.color=if(night) Color.rgb(12,48,48) else Color.rgb(40,112,76)
+                    c.drawRect(x+sw*.035f,baseY-sh*.09f,x+sw*.055f,baseY,p)
+                    c.drawCircle(x+sw*.045f,baseY-sh*.10f,sw*.045f,p)
+                    c.drawCircle(x+sw*.018f,baseY-sh*.075f,sw*.032f,p)
+                }
+                1 -> { // Desert cactus silhouettes
+                    p.color=if(night) Color.rgb(26,48,64) else Color.rgb(70,113,80)
+                    c.drawRoundRect(x+sw*.035f,baseY-sh*.11f,x+sw*.055f,baseY,8f,8f,p)
+                    c.drawRect(x+sw*.005f,baseY-sh*.08f,x+sw*.035f,baseY-sh*.06f,p)
+                    c.drawRect(x+sw*.005f,baseY-sh*.08f,x+sw*.015f,baseY-sh*.035f,p)
+                    c.drawRect(x+sw*.055f,baseY-sh*.09f,x+sw*.085f,baseY-sh*.07f,p)
+                    c.drawRect(x+sw*.075f,baseY-sh*.09f,x+sw*.085f,baseY-sh*.045f,p)
+                }
+                2 -> { // Ice peaks
+                    val peak=Path(); peak.moveTo(x,baseY); peak.lineTo(x+sw*.08f,baseY-sh*.18f); peak.lineTo(x+sw*.16f,baseY); peak.close()
+                    p.color=if(night) Color.rgb(37,53,91) else Color.rgb(170,210,231); c.drawPath(peak,p)
+                    p.color=Color.rgb(235,247,255)
+                    val snow=Path(); snow.moveTo(x+sw*.055f,baseY-sh*.12f); snow.lineTo(x+sw*.08f,baseY-sh*.18f); snow.lineTo(x+sw*.11f,baseY-sh*.12f); snow.lineTo(x+sw*.09f,baseY-sh*.135f); snow.close(); c.drawPath(snow,p)
+                }
+                3 -> { // Distant city buildings
+                    p.color=if(night) Color.rgb(21,40,67) else Color.rgb(74,114,126)
+                    val h=sh*(.09f+(i%3)*.035f)
+                    c.drawRect(x+sw*.015f,baseY-h,x+sw*.09f,baseY,p)
+                    if(night) {
+                        p.color=Color.rgb(246,205,111)
+                        for(row in 0..2) for(col in 0..1) c.drawRect(x+sw*(.03f+col*.028f),baseY-h+row*sh*.025f,x+sw*(.04f+col*.028f),baseY-h+row*sh*.025f+sh*.012f,p)
+                    }
+                }
+                else -> { // Floating islands in the sky
+                    p.color=if(night) Color.rgb(40,51,86) else Color.rgb(91,151,154)
+                    c.drawOval(x,baseY-sh*.10f,x+sw*.15f,baseY-sh*.045f,p)
+                    val island=Path(); island.moveTo(x+sw*.035f,baseY-sh*.06f); island.lineTo(x+sw*.075f,baseY+sh*.015f); island.lineTo(x+sw*.11f,baseY-sh*.06f); island.close(); c.drawPath(island,p)
+                }
+            }
+        }
+    }
+
+    private fun ensureMusic() {
+        if(musicReady) {
+            if(musicTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) runCatching { musicTrack?.play() }
+            return
+        }
+        runCatching {
+            val sampleRate=22050
+            val noteLength=sampleRate/4
+            val melody=intArrayOf(523,659,784,659,587,698,880,698,523,659,784,988,880,784,659,587,523,587,659,784,659,587,523,440,494,587,659,784,880,784,659,587)
+            val bass=intArrayOf(131,131,165,165,147,147,196,196,110,110,147,147,123,123,165,165)
+            val pcm=ShortArray(noteLength*melody.size)
+            for(i in pcm.indices) {
+                val step=i/noteLength
+                val local=(i%noteLength).toFloat()/sampleRate
+                val note=melody[step].toDouble()
+                val bassNote=bass[(step/2)%bass.size].toDouble()
+                val edge=min(local/.012f,(.25f-local)/.012f).coerceIn(0f,1f)
+                val melodyWave=sin(2.0*PI*note*local)*.72+sin(4.0*PI*note*local)*.14
+                val bassWave=sin(2.0*PI*bassNote*(i.toDouble()/sampleRate))*.34
+                val sample=(melodyWave+bassWave)*edge*3600.0
+                pcm[i]=sample.toInt().coerceIn(-32768,32767).toShort()
+            }
+            val track=AudioTrack(AudioManager.STREAM_MUSIC,sampleRate,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT,pcm.size*2,AudioTrack.MODE_STATIC)
+            track.write(pcm,0,pcm.size)
+            track.setLoopPoints(0,pcm.size,-1)
+            track.setVolume(0.24f)
+            musicTrack=track
+            musicReady=true
+            track.play()
+        }
+    }
+
+    private fun stopMusic() {
+        runCatching { musicTrack?.stop() }
+        runCatching { musicTrack?.release() }
+        musicTrack=null
+        musicReady=false
+    }
+
+    private fun buyOrSelectSkin(index: Int) {
+        if(index !in skinNames.indices) return
+        val key=index.toString()
+        if(key !in ownedSkins) {
+            val price=skinPrices[index]
+            if(coins<price) {
+                missionMessage="سکه کافی نداری!"
+                missionMessageTime=1.8f
+                return
+            }
+            coins-=price
+            ownedSkins.add(key)
+            prefs.edit().putInt("coins",coins).putStringSet("owned_skins",ownedSkins.toSet()).apply()
+        }
+        selectedSkin=index
+        prefs.edit().putInt("selected_skin",selectedSkin).apply()
+        missionMessage="اسکین "+skinNames[index]+" انتخاب شد"
+        missionMessageTime=1.5f
     }
 
     private fun makeLevel(n: Int) {
@@ -298,7 +440,7 @@ class EarthRescueView(context: Context) : View(context) {
             if(!item.taken && RectF(item.x-20f,item.y-20f,item.x+20f,item.y+20f).intersect(hero)) {
                 item.taken=true
                 when(item.kind) {
-                    Pickup.COIN -> { score+=10; coins++; tone.startTone(ToneGenerator.TONE_PROP_ACK,65); repeat(7){particles.add(Particle(item.x,item.y,random.nextFloat()*260-130f,-random.nextFloat()*260,0.45f,Color.YELLOW))} }
+                    Pickup.COIN -> { score+=10; coins++; prefs.edit().putInt("coins",coins).apply(); tone.startTone(ToneGenerator.TONE_PROP_ACK,65); repeat(7){particles.add(Particle(item.x,item.y,random.nextFloat()*260-130f,-random.nextFloat()*260,0.45f,Color.YELLOW))} }
                     Pickup.CRYSTAL -> { crystals++; score+=25; missionMessage="بلور پاکسازی جمع شد!"; missionMessageTime=1.5f; tone.startTone(ToneGenerator.TONE_PROP_ACK,90); repeat(10){particles.add(Particle(item.x,item.y,random.nextFloat()*300-150f,-random.nextFloat()*300,0.55f,Color.CYAN))} }
                     Pickup.HEART -> { lives=(lives+1).coerceAtMost(5); tone.startTone(ToneGenerator.TONE_PROP_ACK,90) }
                     Pickup.SHIELD -> { shield=8f; tone.startTone(ToneGenerator.TONE_PROP_BEEP2,100) }
@@ -451,11 +593,11 @@ class EarthRescueView(context: Context) : View(context) {
         // legs, boots, body, backpack, face, cap and eyes
         round(c,RectF(x-19f,y-5f,x-3f,y+14f),6f,Color.rgb(44,55,89)); round(c,RectF(x+4f,y-5f,x+20f,y+14f),6f,Color.rgb(44,55,89))
         round(c,RectF(x-23f,y+8f,x-1f,y+17f),5f,Color.rgb(31,35,51)); round(c,RectF(x+2f,y+8f,x+24f,y+17f),5f,Color.rgb(31,35,51))
-        round(c,RectF(x-25f,y-44f,x+24f,y+2f),11f,Color.rgb(29,174,128))
+        round(c,RectF(x-25f,y-44f,x+24f,y+2f),11f,skinBodies[selectedSkin])
         round(c,RectF(x-30f,y-39f,x-22f,y-8f),4f,Color.rgb(255,190,75))
         p.color=Color.rgb(244,194,145); c.drawCircle(x+facing*4f,y-57f,19f,p)
-        round(c,RectF(x-23f,y-78f,x+23f,y-65f),7f,Color.rgb(238,91,67))
-        round(c,RectF(x+facing*2f,y-68f,x+facing*25f,y-62f),4f,Color.rgb(238,91,67))
+        round(c,RectF(x-23f,y-78f,x+23f,y-65f),7f,skinCaps[selectedSkin])
+        round(c,RectF(x+facing*2f,y-68f,x+facing*25f,y-62f),4f,skinCaps[selectedSkin])
         p.color=Color.WHITE; c.drawCircle(x+facing*10f,y-59f,4f,p); p.color=Color.rgb(25,40,55); c.drawCircle(x+facing*11f,y-59f,2f,p)
         // small leaf badge
         p.color=Color.rgb(174,245,104); c.drawOval(x-7f,y-30f,x+7f,y-20f,p)
@@ -531,11 +673,34 @@ class EarthRescueView(context: Context) : View(context) {
     }
 
     private fun drawMenu(c:Canvas) {
-        text(c,"EARTH",sw/2f,sh*.25f,62f,Color.rgb(160,255,207)); text(c,"RESCUE",sw/2f,sh*.37f,62f,Color.WHITE)
-        text(c,"ماجراجویی برای نجات سیاره",sw/2f,sh*.46f,25f)
-        val b=RectF(sw*.29f,sh*.55f,sw*.71f,sh*.67f); round(c,b,28f,Color.rgb(34,190,137)); text(c,"شروع بازی",sw/2f,sh*.625f,28f,Color.rgb(8,48,48)); buttons["start"]=b
-        val l=RectF(sw*.29f,sh*.70f,sw*.71f,sh*.81f); round(c,l,26f,Color.argb(190,255,255,255)); text(c,"انتخاب مرحله",sw/2f,sh*.77f,24f,Color.rgb(20,54,75)); buttons["levels"]=l
-        text(c,"بهترین امتیاز: $best     سکه‌ها: $coins",sw/2f,sh*.9f,19f)
+        text(c,"EARTH",sw/2f,sh*.19f,58f,Color.rgb(160,255,207)); text(c,"RESCUE",sw/2f,sh*.30f,58f,Color.WHITE)
+        text(c,"ماجراجویی برای نجات سیاره",sw/2f,sh*.38f,23f)
+        val b=RectF(sw*.33f,sh*.45f,sw*.67f,sh*.56f); round(c,b,24f,Color.rgb(34,190,137)); text(c,"شروع بازی",sw/2f,sh*.52f,24f,Color.rgb(8,48,48)); buttons["start"]=b
+        val l=RectF(sw*.33f,sh*.59f,sw*.67f,sh*.70f); round(c,l,22f,Color.argb(210,255,255,255)); text(c,"انتخاب مرحله",sw/2f,sh*.66f,21f,Color.rgb(20,54,75)); buttons["levels"]=l
+        val shop=RectF(sw*.33f,sh*.73f,sw*.67f,sh*.84f); round(c,shop,22f,Color.rgb(244,190,70)); text(c,"فروشگاه اسکین",sw/2f,sh*.80f,21f,Color.rgb(54,39,12)); buttons["shop"]=shop
+        text(c,"بهترین امتیاز: $best     سکه‌ها: $coins",sw/2f,sh*.93f,18f)
+    }
+
+    private fun drawShop(c:Canvas) {
+        text(c,"فروشگاه اسکین",sw/2f,sh*.13f,34f)
+        text(c,"سکه‌های قابل خرج: $coins",sw/2f,sh*.22f,21f,Color.rgb(255,224,123))
+        for(i in skinNames.indices) {
+            val left=sw*.025f+i*sw*.194f
+            val rect=RectF(left,sh*.30f,left+sw*.174f,sh*.77f)
+            val owned=i.toString() in ownedSkins
+            val selected=i==selectedSkin
+            round(c,rect,18f,if(selected) Color.rgb(36,105,87) else Color.argb(195,17,45,68))
+            p.color=skinBodies[i]; c.drawRoundRect(rect.centerX()-22f,rect.top+55f,rect.centerX()+22f,rect.top+112f,12f,12f,p)
+            p.color=skinCaps[i]; c.drawRoundRect(rect.centerX()-23f,rect.top+38f,rect.centerX()+23f,rect.top+52f,6f,6f,p)
+            p.color=Color.rgb(244,194,145); c.drawCircle(rect.centerX(),rect.top+27f,17f,p)
+            text(c,skinNames[i],rect.centerX(),rect.top+145f,16f)
+            val status=when { selected -> "انتخاب شده"; owned -> "انتخاب اسکین"; else -> "قیمت: "+skinPrices[i] }
+            text(c,status,rect.centerX(),rect.bottom-27f,15f,if(owned) Color.rgb(158,255,202) else Color.rgb(255,220,122))
+            buttons["skin$i"]=rect
+        }
+        val back=RectF(sw*.41f,sh*.83f,sw*.59f,sh*.94f)
+        round(c,back,20f,Color.WHITE); text(c,"بازگشت",sw/2f,sh*.90f,20f,Color.DKGRAY); buttons["shopBack"]=back
+        if(missionMessageTime>0f) text(c,missionMessage,sw/2f,sh*.985f,16f,Color.rgb(255,230,150))
     }
 
     private fun drawLevels(c:Canvas) {
@@ -606,10 +771,14 @@ class EarthRescueView(context: Context) : View(context) {
                     return true
                 }
                 when(screen) {
-                    Screen.MENU -> if(hit("start",x,y)) startGame(1) else if(hit("levels",x,y)) screen=Screen.LEVELS
+                    Screen.MENU -> if(hit("start",x,y)) startGame(1) else if(hit("levels",x,y)) screen=Screen.LEVELS else if(hit("shop",x,y)) screen=Screen.SHOP
                     Screen.LEVELS -> {
                         if(hit("back",x,y)) screen=Screen.MENU
                         else for(i in 1..10) if(hit("level$i",x,y) && i<=unlocked) startGame(i)
+                    }
+                    Screen.SHOP -> {
+                        if(hit("shopBack",x,y)) screen=Screen.MENU
+                        else for(i in skinNames.indices) if(hit("skin$i",x,y)) buyOrSelectSkin(i)
                     }
                     Screen.PAUSE -> if(hit("primary",x,y)) { screen=Screen.PLAY; lastFrame=SystemClock.elapsedRealtime() } else if(hit("secondary",x,y)) screen=Screen.MENU
                     Screen.WIN -> if(hit("primary",x,y)) startGame((level+1).coerceAtMost(10)) else if(hit("secondary",x,y)) screen=Screen.LEVELS
@@ -622,5 +791,5 @@ class EarthRescueView(context: Context) : View(context) {
         return true
     }
 
-    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); tone.release() }
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); stopMusic(); tone.release() }
 }
