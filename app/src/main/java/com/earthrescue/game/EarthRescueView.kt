@@ -352,15 +352,17 @@ class EarthRescueView(context: Context) : View(context) {
                 cx+=105f
             }
             if(endX>420f) {
-                val spawnChance=when(level) { 1 -> .08f; 2 -> .30f; else -> (.36f+level*.019f).coerceAtMost(.88f) }
+                val spawnChance=when(level) { 1 -> .16f; 2 -> .38f; else -> (.46f+level*.016f).coerceAtMost(.90f) }
                 val tutorialEnemy=level==1 && (segmentIndex==1 || segmentIndex==5 || segmentIndex==9)
-                if(random.nextFloat()<spawnChance || tutorialEnemy || (level>=3 && segmentIndex==2)) {
-                    val kind=when(chapter) {
-                        0 -> when { random.nextFloat()<.18f -> EnemyType.FLYER; random.nextFloat()<.30f -> EnemyType.WALKER; else -> EnemyType.BLOB }
-                        1 -> if(random.nextFloat()<.22f) EnemyType.FLYING_SHOOTER else EnemyType.SCORPION
-                        2 -> if(random.nextFloat()<.28f) EnemyType.FLYER else EnemyType.GOLEM
-                        3 -> if(random.nextFloat()<.32f) EnemyType.FLYING_SHOOTER else EnemyType.DRONE
-                        else -> if(random.nextFloat()<.38f) EnemyType.FLYING_SHOOTER else EnemyType.SENTINEL
+                val aerialAmbush=segmentIndex>1 && segmentIndex%5==2
+                val tacticalWave=level>=2 && segmentIndex>1 && segmentIndex%4==1
+                if(random.nextFloat()<spawnChance || tutorialEnemy || aerialAmbush || tacticalWave || (level>=3 && segmentIndex==2)) {
+                    val kind=if(aerialAmbush) EnemyType.FLYING_SHOOTER else when(chapter) {
+                        0 -> when { random.nextFloat()<.28f -> EnemyType.FLYER; random.nextFloat()<.34f -> EnemyType.WALKER; else -> EnemyType.BLOB }
+                        1 -> if(random.nextFloat()<.30f) EnemyType.FLYING_SHOOTER else EnemyType.SCORPION
+                        2 -> if(random.nextFloat()<.34f) EnemyType.FLYING_SHOOTER else EnemyType.GOLEM
+                        3 -> if(random.nextFloat()<.40f) EnemyType.FLYING_SHOOTER else EnemyType.DRONE
+                        else -> if(random.nextFloat()<.48f) EnemyType.FLYING_SHOOTER else EnemyType.SENTINEL
                     }
                     val mainX=start+width*.66f
                     enemies.add(makeEnemy(mainX,y,if(random.nextBoolean()) 1f else -1f,kind))
@@ -396,6 +398,8 @@ class EarthRescueView(context: Context) : View(context) {
         px=100f; py=sh*.4f; vx=0f; vy=0f; camera=0f; grounded=false; shield=0f; invulnerable=1.5f; elapsed=0f; shootCooldown=1.2f
         safeX=px
         safeY=(platforms.firstOrNull { px>=it.x && px<=it.x+it.width }?.y ?: sh*.77f)-17f
+        py=safeY
+        grounded=true
         if(level==1) {
             missionMessage="آموزش: برای رد شدن از چاله، دکمهٔ پرش را بزن!"
             missionMessageTime=5f
@@ -413,7 +417,7 @@ class EarthRescueView(context: Context) : View(context) {
         val shooter=type==EnemyType.SCORPION || type==EnemyType.DRONE || type==EnemyType.SENTINEL || type==EnemyType.FLYING_SHOOTER || isBoss(type)
         val cooldown=if(shooter) if(isBoss(type)) 1.0f+random.nextFloat()*.4f else 1.2f+random.nextFloat()*1.1f else 99f
         val flying=type==EnemyType.FLYER || type==EnemyType.FLYING_SHOOTER || type==EnemyType.SKY_BOSS
-        val flightY=floorY-78f-random.nextFloat()*20f
+        val flightY=floorY-145f-random.nextFloat()*35f
         return Enemy(x,if(flying) flightY else floorY,direction,type,hp,cooldown,true,flying,flightY)
     }
 
@@ -472,8 +476,8 @@ class EarthRescueView(context: Context) : View(context) {
         val difficulty=endlessDifficulty()
         val chapter=chapterIndex()
         repeat(9) {
-            val gap=0f
-            val start=x-18f
+            val gap=if(endlessSegments>0 && endlessSegments%4==2) (128f+difficulty*9f).coerceAtMost(164f) else 0f
+            val start=x+gap-18f
             val width=(330f+random.nextFloat()*250f-difficulty*10f).coerceAtLeast(230f)
             val delta=(random.nextFloat()-.5f)*sh*.075f
             val y=(previousY+delta).coerceIn(sh*.62f,sh*.78f)
@@ -484,12 +488,13 @@ class EarthRescueView(context: Context) : View(context) {
                 if(random.nextFloat()<.10f) pickups.add(PickupItem(coinX+15f,y-118f,Pickup.CRYSTAL))
                 coinX+=92f
             }
-            val chance=(.42f+difficulty*.12f).coerceAtMost(.88f)
-            if(random.nextFloat()<chance) {
-                val kind=when(chapter) {
-                    0 -> listOf(EnemyType.BLOB,EnemyType.WALKER,EnemyType.FLYER).random(random)
+            val chance=(.48f+difficulty*.12f).coerceAtMost(.90f)
+            val aerialAmbush=endlessSegments>0 && endlessSegments%4==1
+            if(random.nextFloat()<chance || aerialAmbush) {
+                val kind=if(aerialAmbush) EnemyType.FLYING_SHOOTER else when(chapter) {
+                    0 -> listOf(EnemyType.BLOB,EnemyType.WALKER,EnemyType.FLYER,EnemyType.FLYING_SHOOTER).random(random)
                     1 -> listOf(EnemyType.SCORPION,EnemyType.FLYING_SHOOTER).random(random)
-                    2 -> listOf(EnemyType.GOLEM,EnemyType.FLYER).random(random)
+                    2 -> listOf(EnemyType.GOLEM,EnemyType.FLYER,EnemyType.FLYING_SHOOTER).random(random)
                     3 -> listOf(EnemyType.DRONE,EnemyType.FLYING_SHOOTER).random(random)
                     else -> listOf(EnemyType.SENTINEL,EnemyType.FLYING_SHOOTER).random(random)
                 }
@@ -526,7 +531,7 @@ class EarthRescueView(context: Context) : View(context) {
             vx *= exp(-10f*dt)
             if(abs(vx)<8f) vx=0f
         }
-        if(jumpQueued) jumpBuffer=0.14f
+        if(jumpQueued) jumpBuffer=0.28f
         jumpQueued=false
         jumpBuffer=(jumpBuffer-dt).coerceAtLeast(0f)
         if(jumpBuffer>0f && grounded) {
@@ -696,17 +701,33 @@ class EarthRescueView(context: Context) : View(context) {
         enemyBullets.removeAll { it.life<=0f || it.x<camera-100f || it.x>camera+sw+100f || it.y< -50f || it.y>sh+50f }
         // Automatic short-range shots: the hero fires periodically when an enemy is ahead.
         shootCooldown=(shootCooldown-dt).coerceAtLeast(0f)
-        val target=enemies.firstOrNull { it.alive && (it.x-px)*facing in 0f..560f && abs(it.y-(py+17f))<150f }
+        val target=enemies.filter { enemy ->
+            enemy.alive && (enemy.x-px)*facing in 0f..620f &&
+                (isBoss(enemy.type) || abs((if(enemy.flying) enemy.y else enemy.y-48f)-(py-42f))<205f)
+        }.minByOrNull { abs(it.x-px) }
         if(shootCooldown<=0f && target!=null) {
-            bullets.add(Bullet(px+facing*30f,py-42f,facing*(790f+level*18f)))
-            shootCooldown=1.35f+random.nextFloat()*0.8f
+            bullets.add(Bullet(px+facing*34f,py-42f,facing*(900f+level*18f)))
+            shootCooldown=if(isBoss(target.type)) 0.52f else 0.72f+random.nextFloat()*0.25f
             tone.startTone(ToneGenerator.TONE_PROP_BEEP,35)
         }
         bullets.forEach { b ->
-            b.x+=b.vx*dt; b.life-=dt
-            enemies.firstOrNull { it.alive && abs(it.x-b.x)<29f && abs((if(it.flying) it.y else it.y-28f)-b.y)<43f }?.let { hit ->
-                defeatEnemy(hit,45)
-            b.life=0f
+            val oldBulletX=b.x
+            b.x+=b.vx*dt
+            b.life-=dt
+            val shotPath=RectF(min(oldBulletX,b.x)-15f,b.y-10f,max(oldBulletX,b.x)+15f,b.y+10f)
+            enemies.firstOrNull { enemy ->
+                if(!enemy.alive) false else {
+                    val hitBox=when {
+                        isBoss(enemy.type) && enemy.flying -> RectF(enemy.x-78f,enemy.y-62f,enemy.x+78f,enemy.y+62f)
+                        isBoss(enemy.type) -> RectF(enemy.x-78f,enemy.y-132f,enemy.x+78f,enemy.y+8f)
+                        enemy.flying -> RectF(enemy.x-34f,enemy.y-30f,enemy.x+34f,enemy.y+30f)
+                        else -> RectF(enemy.x-30f,enemy.y-54f,enemy.x+30f,enemy.y+4f)
+                    }
+                    RectF.intersects(shotPath,hitBox)
+                }
+            }?.let { hit ->
+                defeatEnemy(hit,if(isBoss(hit.type)) 80 else 45)
+                b.life=0f
             }
         }
         bullets.removeAll { it.life<=0f || it.x<camera-100f || it.x>camera+sw+700f }
@@ -1041,8 +1062,8 @@ class EarthRescueView(context: Context) : View(context) {
         val y=sh-margin-buttonH
         val left=RectF(margin,y,margin+buttonW,y+buttonH)
         val right=RectF(margin+buttonW+gap,y,margin+buttonW*2f+gap,y+buttonH)
-        val jumpW=96f*d
-        val jumpH=78f*d
+        val jumpW=112f*d
+        val jumpH=92f*d
         val jump=RectF(sw-margin-jumpW,sh-margin-jumpH,sw-margin,sh-margin)
         buttons["left"]=left
         buttons["right"]=right
