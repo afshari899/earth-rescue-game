@@ -271,7 +271,7 @@ class EarthRescueView(context: Context) : View(context) {
         if(index !in skinNames.indices) return
         val key=index.toString()
         if(index==11 && "11" !in ownedSkins) {
-            missionMessage="برای باز کردن شبح آذرخش، در یک دور بی‌پایان به ۱۰۰٬۰۰۰ امتیاز برس!"
+            missionMessage="برای باز کردن شبح آذرخش، در یک دور بی‌پایان به ۸۰٬۰۰۰ امتیاز برس!"
             missionMessageTime=2.8f
             return
         }
@@ -1028,7 +1028,7 @@ class EarthRescueView(context: Context) : View(context) {
             val status=when {
                 selected -> "انتخاب شده"
                 i==9 && !campaignComplete -> "پایان ۲۵ مرحله"
-                i==11 && "11" !in ownedSkins -> "امتیاز ۱۰۰٬۰۰۰ بی‌پایان"
+                i==11 && "11" !in ownedSkins -> "امتیاز ۸۰٬۰۰۰ بی‌پایان"
                 owned -> "انتخاب اسکین"
                 else -> "قیمت: "+skinPrices[i]
             }
