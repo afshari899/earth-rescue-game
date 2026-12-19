@@ -31,13 +31,28 @@ class EarthRescueView(context: Context) : View(context) {
     private var musicReady = false
     private var endlessMode = false
     private var endlessSegments = 0
+    private var endlessScoreRemainder = 0f
     private var endlessBest = prefs.getInt("endless_best", 0)
-    private var selectedSkin = prefs.getInt("selected_skin", 0).coerceIn(0, 4)
+    private var selectedSkin = prefs.getInt("selected_skin", 0).coerceIn(0, 9)
     private var ownedSkins = (prefs.getStringSet("owned_skins", setOf("0")) ?: setOf("0")).toMutableSet()
-    private val skinNames = arrayOf("سبز پیش‌فرض", "آبی یخی", "طلایی", "بنفش", "آتشین")
-    private val skinPrices = intArrayOf(0, 80, 150, 240, 350)
-    private val skinBodies = intArrayOf(Color.rgb(29,174,128), Color.rgb(55,145,220), Color.rgb(219,153,42), Color.rgb(139,87,198), Color.rgb(211,76,57))
-    private val skinCaps = intArrayOf(Color.rgb(238,91,67), Color.rgb(80,224,245), Color.rgb(255,217,90), Color.rgb(218,161,255), Color.rgb(70,42,45))
+    private var campaignComplete = prefs.getBoolean("campaign_complete", false)
+    private val skinNames = arrayOf(
+        "سبز پیش‌فرض", "آبی یخی", "طلایی", "بنفش", "آتشین",
+        "جوکر", "ابرقهرمان", "مسی | بارسا ۱۰", "رونالدو | رئال ۷", "پادشاه", "نینجا"
+    )
+    private val skinPrices = intArrayOf(0,80,150,240,350,500,650,750,750,0,450)
+    private val skinBodies = intArrayOf(
+        Color.rgb(29,174,128), Color.rgb(55,145,220), Color.rgb(219,153,42), Color.rgb(139,87,198), Color.rgb(211,76,57),
+        Color.rgb(95,48,145), Color.rgb(34,57,104), Color.rgb(22,51,132), Color.rgb(238,239,244), Color.rgb(214,174,60), Color.rgb(39,44,55)
+    )
+    private val skinCaps = intArrayOf(
+        Color.rgb(238,91,67), Color.rgb(80,224,245), Color.rgb(255,217,90), Color.rgb(218,161,255), Color.rgb(70,42,45),
+        Color.rgb(55,186,91), Color.rgb(205,54,64), Color.rgb(165,20,47), Color.rgb(232,232,240), Color.rgb(255,224,111), Color.rgb(244,119,38)
+    )
+    private val skinAccents = intArrayOf(
+        Color.TRANSPARENT, Color.WHITE, Color.WHITE, Color.rgb(225,193,255), Color.rgb(255,203,69),
+        Color.rgb(65,207,93), Color.rgb(255,207,65), Color.rgb(170,24,51), Color.rgb(229,190,69), Color.rgb(255,238,168), Color.rgb(243,120,40)
+    )
     private var sw = 1f
     private var sh = 1f
     private var level = 1
@@ -252,6 +267,11 @@ class EarthRescueView(context: Context) : View(context) {
     private fun buyOrSelectSkin(index: Int) {
         if(index !in skinNames.indices) return
         val key=index.toString()
+        if(index==9 && !campaignComplete) {
+            missionMessage="اسکین پادشاه پس از پایان هر ۲۵ مرحله باز می‌شود!"
+            missionMessageTime=2.2f
+            return
+        }
         if(key !in ownedSkins) {
             val price=skinPrices[index]
             if(coins<price) {
@@ -264,7 +284,7 @@ class EarthRescueView(context: Context) : View(context) {
             prefs.edit().putInt("coins",coins).putStringSet("owned_skins",ownedSkins.toSet()).apply()
         }
         selectedSkin=index
-        prefs.edit().putInt("selected_skin",selectedSkin).apply()
+        prefs.edit().putInt("selected_skin",selectedSkin).putStringSet("owned_skins",ownedSkins.toSet()).apply()
         missionMessage="اسکین "+skinNames[index]+" انتخاب شد"
         missionMessageTime=1.5f
     }
@@ -385,6 +405,7 @@ class EarthRescueView(context: Context) : View(context) {
     private fun startEndless() {
         endlessMode=true
         endlessSegments=0
+        endlessScoreRemainder=0f
         score=0; lives=3
         makeLevel(1)
         endlessMode=true
@@ -441,7 +462,13 @@ class EarthRescueView(context: Context) : View(context) {
 
     private fun update(dt: Float) {
         elapsed+=dt
-        val direction=(if(moveRight) 1f else 0f)-(if(moveLeft) 1f else 0f)
+        if(endlessMode) {
+            endlessScoreRemainder+=80f*endlessDifficulty()*dt
+            val earned=endlessScoreRemainder.toInt()
+            if(earned>0) { score+=earned; endlessScoreRemainder-=earned }
+        }
+        val direction=if(endlessMode) 1f else (if(moveRight) 1f else 0f)-(if(moveLeft) 1f else 0f)
+        if(endlessMode) facing=1f
         if(direction!=0f) {
             val targetSpeed=620f*direction
             vx += (targetSpeed-vx)*(18f*dt).coerceAtMost(1f)
@@ -494,16 +521,16 @@ class EarthRescueView(context: Context) : View(context) {
         }
         if(grounded) { safeX=px; safeY=py }
         if(py>sh+100f) {
-            if(invulnerable<=0f && shield<=0f) {
-                lives--
-                tone.startTone(ToneGenerator.TONE_PROP_NACK,150)
-            }
+            // Falling into a pit always costs exactly one life, even during the post-hit blink window.
+            lives--
+            tone.startTone(ToneGenerator.TONE_PROP_NACK,150)
             if(lives<=0) {
                 screen=Screen.OVER
-                prefs.edit().putInt("coins",coins).apply()
+                prefs.edit().putInt("coins",coins).putInt("endless_best",endlessBest).apply()
             } else {
-                // A real pit costs at most one life and returns the player to the last safe platform.
-                px=safeX; py=safeY; vx=0f; vy=0f; grounded=true; invulnerable=1.8f
+                px=safeX; py=safeY; vx=0f; vy=0f; grounded=true
+                jumpQueued=false; jumpBuffer=0f
+                invulnerable=1.0f
             }
         }
         val hero=RectF(px-25f,py-76f,px+25f,py+17f)
@@ -511,7 +538,7 @@ class EarthRescueView(context: Context) : View(context) {
             if(!item.taken && RectF(item.x-20f,item.y-20f,item.x+20f,item.y+20f).intersect(hero)) {
                 item.taken=true
                 when(item.kind) {
-                    Pickup.COIN -> { score+=10; coins++; prefs.edit().putInt("coins",coins).apply(); tone.startTone(ToneGenerator.TONE_PROP_ACK,65); repeat(7){particles.add(Particle(item.x,item.y,random.nextFloat()*260-130f,-random.nextFloat()*260,0.45f,Color.YELLOW))} }
+                    Pickup.COIN -> { score+=10; coins++; prefs.edit().putInt("coins",coins).putStringSet("owned_skins",ownedSkins.toSet()).apply(); tone.startTone(ToneGenerator.TONE_PROP_ACK,65); repeat(7){particles.add(Particle(item.x,item.y,random.nextFloat()*260-130f,-random.nextFloat()*260,0.45f,Color.YELLOW))} }
                     Pickup.CRYSTAL -> { crystals++; score+=25; missionMessage="بلور پاکسازی جمع شد!"; missionMessageTime=1.5f; tone.startTone(ToneGenerator.TONE_PROP_ACK,90); repeat(10){particles.add(Particle(item.x,item.y,random.nextFloat()*300-150f,-random.nextFloat()*300,0.55f,Color.CYAN))} }
                     Pickup.HEART -> { lives=(lives+1).coerceAtMost(5); tone.startTone(ToneGenerator.TONE_PROP_ACK,90) }
                     Pickup.SHIELD -> { shield=8f; tone.startTone(ToneGenerator.TONE_PROP_BEEP2,100) }
@@ -619,8 +646,17 @@ class EarthRescueView(context: Context) : View(context) {
         if(!endlessMode && px>=worldWidth-120f) {
             score+=if(crystals>=targetCrystals) 500 else 100
             missionMessage=if(crystals>=targetCrystals) "ماموریت پاکسازی کامل شد! +۵۰۰" else "مرحله تمام شد؛ بلورهای بیشتری جمع کن!"
-            best=max(best,score); prefs.edit().putInt("best",best).putInt("coins",coins).apply()
-            unlocked=max(unlocked,min(25,level+1)); prefs.edit().putInt("unlocked",unlocked).apply()
+            best=max(best,score)
+            val edit=prefs.edit().putInt("best",best).putInt("coins",coins)
+                .putInt("unlocked",max(unlocked,min(25,level+1)))
+            unlocked=max(unlocked,min(25,level+1))
+            if(level==25) {
+                campaignComplete=true
+                ownedSkins.add("9")
+                edit.putBoolean("campaign_complete",true).putStringSet("owned_skins",ownedSkins.toSet())
+                missionMessage="تبریک! اسکین ویژه پادشاه باز شد!"
+            }
+            edit.apply()
             screen=Screen.WIN
         }
         if(score>best) { best=score; prefs.edit().putInt("best",best).apply() }
@@ -778,7 +814,7 @@ class EarthRescueView(context: Context) : View(context) {
         text(c,"EARTH",sw/2f,sh*.12f,54f,Color.rgb(160,255,207)); text(c,"RESCUE",sw/2f,sh*.22f,54f,Color.WHITE)
         text(c,"ماجراجویی برای نجات سیاره",sw/2f,sh*.29f,21f)
         val b=RectF(sw*.34f,sh*.34f,sw*.66f,sh*.44f); round(c,b,20f,Color.rgb(34,190,137)); text(c,"شروع داستان",sw/2f,sh*.405f,21f,Color.rgb(8,48,48)); buttons["start"]=b
-        val l=RectF(sw*.34f,sh*.47f,sw*.66f,sh*.57f); round(c,l,20f,Color.argb(210,255,255,255)); text(c,"۲۵ مرحله در ۵ فصل",sw/2f,sh*.535f,20f,Color.rgb(20,54,75)); buttons["levels"]=l
+        val l=RectF(sw*.34f,sh*.47f,sw*.66f,sh*.57f); round(c,l,20f,Color.argb(210,255,255,255)); text(c,"انتخاب فصل‌ها",sw/2f,sh*.535f,20f,Color.rgb(20,54,75)); buttons["levels"]=l
         val endless=RectF(sw*.34f,sh*.60f,sw*.66f,sh*.70f); round(c,endless,20f,Color.rgb(80,151,225)); text(c,"حالت بی‌پایان",sw/2f,sh*.665f,21f,Color.WHITE); buttons["endless"]=endless
         val shop=RectF(sw*.34f,sh*.73f,sw*.66f,sh*.83f); round(c,shop,20f,Color.rgb(244,190,70)); text(c,"فروشگاه اسکین",sw/2f,sh*.795f,20f,Color.rgb(54,39,12)); buttons["shop"]=shop
         text(c,"رکورد بی‌پایان: $endlessBest   •   سکه‌ها: $coins",sw/2f,sh*.92f,18f)
