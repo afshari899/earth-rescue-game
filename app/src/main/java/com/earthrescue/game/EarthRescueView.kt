@@ -210,7 +210,7 @@ class EarthRescueView(context: Context) : View(context) {
             }
         }
         if(py>sh+100f) hurt()
-        val hero=RectF(px-22f,py-47f,px+22f,py+3f)
+        val hero=RectF(px-25f,py-76f,px+25f,py+17f)
         pickups.forEach { item ->
             if(!item.taken && RectF(item.x-20f,item.y-20f,item.x+20f,item.y+20f).intersect(hero)) {
                 item.taken=true
@@ -250,7 +250,7 @@ class EarthRescueView(context: Context) : View(context) {
         shootCooldown=(shootCooldown-dt).coerceAtLeast(0f)
         val target=enemies.firstOrNull { it.alive && (it.x-px)*facing in 0f..560f && abs(it.y-(py+17f))<150f }
         if(shootCooldown<=0f && target!=null) {
-            bullets.add(Bullet(px+facing*30f,py-48f,facing*(790f+level*18f)))
+            bullets.add(Bullet(px+facing*30f,py-42f,facing*(790f+level*18f)))
             shootCooldown=1.35f+random.nextFloat()*0.8f
             tone.startTone(ToneGenerator.TONE_PROP_BEEP,35)
         }
