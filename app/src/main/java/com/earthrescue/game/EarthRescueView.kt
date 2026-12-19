@@ -40,6 +40,8 @@ class EarthRescueView(context: Context) : View(context) {
     private var camera = 0f
     private var px = 110f
     private var py = 0f
+    private var safeX = 100f
+    private var safeY = 0f
     private var vx = 0f
     private var vy = 0f
     private var grounded = false
@@ -150,6 +152,8 @@ class EarthRescueView(context: Context) : View(context) {
         pickups.add(PickupItem(worldWidth-180f,previousY-105f,Pickup.COIN))
         targetCrystals=pickups.count { it.kind==Pickup.CRYSTAL }.coerceAtLeast(1)
         px=100f; py=sh*.4f; vx=0f; vy=0f; camera=0f; grounded=false; shield=0f; invulnerable=1.5f; elapsed=0f; shootCooldown=1.2f
+        safeX=px
+        safeY=(platforms.firstOrNull { px>=it.x && px<=it.x+it.width }?.y ?: sh*.77f)-17f
     }
 
     private fun startGame(n: Int) {
@@ -209,7 +213,20 @@ class EarthRescueView(context: Context) : View(context) {
                 }
             }
         }
-        if(py>sh+100f) hurt()
+        if(grounded) { safeX=px; safeY=py }
+        if(py>sh+100f) {
+            if(invulnerable<=0f && shield<=0f) {
+                lives--
+                tone.startTone(ToneGenerator.TONE_PROP_NACK,150)
+            }
+            if(lives<=0) {
+                screen=Screen.OVER
+                prefs.edit().putInt("coins",coins).apply()
+            } else {
+                // A real pit costs at most one life and returns the player to the last safe platform.
+                px=safeX; py=safeY; vx=0f; vy=0f; grounded=true; invulnerable=1.8f
+            }
+        }
         val hero=RectF(px-25f,py-76f,px+25f,py+17f)
         pickups.forEach { item ->
             if(!item.taken && RectF(item.x-20f,item.y-20f,item.x+20f,item.y+20f).intersect(hero)) {
