@@ -1,0 +1,42 @@
+name: Android Release
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android platform
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build release APK
+        run: gradle assembleRelease
+      - name: Upload APK artifact (7 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: earth-rescue-release-v1.0.0
+          path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 7
+      - name: Create versioned GitHub Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Earth Rescue v1.0.0
+          body: "First test build. For store publishing, sign with a private release key."
+          files: app/build/outputs/apk/release/app-release.apk
