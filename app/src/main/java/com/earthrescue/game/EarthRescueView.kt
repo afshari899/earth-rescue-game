@@ -330,6 +330,7 @@ class EarthRescueView(context: Context) : View(context) {
                 level==1 && endX==0f -> 0f
                 level==1 && endX>0f && endX<900f -> 112f
                 level==1 && endX>=900f && segmentIndex%4==0 -> 105f
+                level>=2 && endX>650f && segmentIndex%5==2 -> (118f+level*2f).coerceAtMost(165f)
                 level==2 && endX>650f && random.nextFloat()<.14f -> 92f
                 endX>650f && random.nextFloat()<(.075f+level*.006f) -> (58f+level*3f)
                 else -> 0f
