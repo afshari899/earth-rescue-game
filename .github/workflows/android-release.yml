@@ -1,4 +1,7 @@
 name: Android Release
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches: [ "main" ]
@@ -31,14 +34,14 @@ jobs:
       - name: Upload APK artifact (7 days)
         uses: actions/upload-artifact@v4
         with:
-          name: ofogh-navard-release-v1.5.0
+          name: ofogh-navard-release-v1.5.1
           path: app/build/outputs/apk/release/app-release.apk
           retention-days: 7
       - name: Create versioned GitHub Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.5.0
-          name: Ofogh Navard v1.5.0
-          body: "Ofogh Navard v1.5.0 test build: 25 campaign stages across five themed worlds, endless survival with scaling difficulty, collectible resources, enemy types, 12 character skins and a rare skin unlocked at 50,000 endless-mode points. Internal test build; sign with a private release key and test on physical devices before store submission."
+          tag_name: v1.5.1
+          name: Ofogh Navard v1.5.1
+          body: "Ofogh Navard v1.5.1 test build: 25 campaign stages across five themed worlds, endless survival with scaling difficulty, collectible resources, enemy types, 12 character skins and a rare skin unlocked at 50,000 endless-mode points. Internal test build; sign with a private release key and test on physical devices before store submission."
           files: app/build/outputs/apk/release/app-release.apk
