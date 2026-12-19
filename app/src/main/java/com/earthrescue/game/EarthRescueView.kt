@@ -34,7 +34,7 @@ class EarthRescueView(context: Context) : View(context) {
     private var endlessScoreRemainder = 0f
     private var endlessBest = prefs.getInt("endless_best", 0)
     private var selectedSkin = prefs.getInt("selected_skin", 0).coerceIn(0, 11)
-    private val endlessSkinUnlockScore = 50000
+    private val endlessSkinUnlockScore = 100000
     private var ownedSkins = (prefs.getStringSet("owned_skins", setOf("0")) ?: setOf("0")).toMutableSet()
     private var campaignComplete = prefs.getBoolean("campaign_complete", false)
     private val skinNames = arrayOf(
@@ -271,7 +271,7 @@ class EarthRescueView(context: Context) : View(context) {
         if(index !in skinNames.indices) return
         val key=index.toString()
         if(index==11 && "11" !in ownedSkins) {
-            missionMessage="برای باز کردن شبح آذرخش، در یک دور بی‌پایان به ۵۰٬۰۰۰ امتیاز برس!"
+            missionMessage="برای باز کردن شبح آذرخش، در یک دور بی‌پایان به ۱۰۰٬۰۰۰ امتیاز برس!"
             missionMessageTime=2.8f
             return
         }
@@ -989,7 +989,7 @@ class EarthRescueView(context: Context) : View(context) {
         val l=RectF(sw*.34f,sh*.47f,sw*.66f,sh*.57f); round(c,l,20f,Color.argb(210,255,255,255)); text(c,"انتخاب فصل‌ها",sw/2f,sh*.535f,20f,Color.rgb(20,54,75)); buttons["levels"]=l
         val endless=RectF(sw*.34f,sh*.60f,sw*.66f,sh*.70f); round(c,endless,20f,Color.rgb(80,151,225)); text(c,"حالت بی‌پایان",sw/2f,sh*.665f,21f,Color.WHITE); buttons["endless"]=endless
         val shop=RectF(sw*.34f,sh*.73f,sw*.66f,sh*.83f); round(c,shop,20f,Color.rgb(244,190,70)); text(c,"فروشگاه اسکین",sw/2f,sh*.795f,20f,Color.rgb(54,39,12)); buttons["shop"]=shop
-        text(c,"اسکین کمیاب: ۵۰٬۰۰۰ امتیاز در بی‌پایان",sw/2f,sh*.88f,15f,Color.rgb(150,240,255))
+        text(c,"اسکین کمیاب: ۱۰۰٬۰۰۰ امتیاز در بی‌پایان",sw/2f,sh*.88f,15f,Color.rgb(150,240,255))
         text(c,"رکورد بی‌پایان: $endlessBest   •   سکه‌ها: $coins",sw/2f,sh*.94f,17f)
     }
 
@@ -1027,7 +1027,7 @@ class EarthRescueView(context: Context) : View(context) {
             val status=when {
                 selected -> "انتخاب شده"
                 i==9 && !campaignComplete -> "پایان ۲۵ مرحله"
-                i==11 && "11" !in ownedSkins -> "امتیاز ۵۰٬۰۰۰ بی‌پایان"
+                i==11 && "11" !in ownedSkins -> "امتیاز ۱۰۰٬۰۰۰ بی‌پایان"
                 owned -> "انتخاب اسکین"
                 else -> "قیمت: "+skinPrices[i]
             }
