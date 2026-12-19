@@ -1,151 +1,338 @@
 package com.earthrescue.game
 
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
+import android.graphics.*
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
+import kotlin.math.*
 import kotlin.random.Random
 
 class EarthRescueView(context: Context) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val prefs = context.getSharedPreferences("earth_rescue", Context.MODE_PRIVATE)
-    private enum class Mode { MENU, PLAY, PAUSE, OVER }
-    private enum class Type { ENERGY, TRASH, SHIELD }
-    private data class Item(var x: Float, var y: Float, val r: Float, val speed: Float, val type: Type)
-    private val items = mutableListOf<Item>()
-    private var mode = Mode.MENU
-    private var w = 1f
-    private var h = 1f
-    private var hero = 0f
-    private var target = 0f
-    private var score = 0
-    private var best = prefs.getInt("best", 0)
-    private var lives = 3
-    private var shieldUntil = 0L
-    private var last = 0L
-    private var spawn = 0f
-    private val rng = Random(System.currentTimeMillis())
-    private val mainButton = RectF()
-    private val secondButton = RectF()
-    private val pauseButton = RectF()
+    private val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 55)
+    private enum class Screen { MENU, LEVELS, PLAY, PAUSE, WIN, OVER }
+    private enum class Pickup { COIN, HEART, SHIELD }
+    private data class Platform(val x: Float, val y: Float, val width: Float, val height: Float)
+    private data class PickupItem(var x: Float, var y: Float, val kind: Pickup, var taken: Boolean = false)
+    private data class Enemy(var x: Float, var y: Float, var direction: Float, var alive: Boolean = true)
+    private data class Particle(var x: Float, var y: Float, var vx: Float, var vy: Float, var life: Float, val color: Int)
 
-    override fun onDraw(c: Canvas) {
-        super.onDraw(c)
-        w = width.toFloat().coerceAtLeast(1f); h = height.toFloat().coerceAtLeast(1f)
-        drawScene(c)
-        val now = System.currentTimeMillis()
-        if (mode == Mode.PLAY) {
-            val dt = if (last == 0L) .016f else ((now-last)/1000f).coerceIn(0f,.04f)
-            tick(dt, now); last=now; postInvalidateDelayed(16)
-        } else last=0L
-        when(mode) {
-            Mode.MENU -> drawMenu(c)
-            Mode.PLAY -> drawHud(c)
-            Mode.PAUSE -> drawDialog(c,"بازی متوقف شد","ادامه بازی","منوی اصلی")
-            Mode.OVER -> drawDialog(c,"پایان بازی!","شروع دوباره","منوی اصلی")
+    private var screen = Screen.MENU
+    private var sw = 1f
+    private var sh = 1f
+    private var level = 1
+    private var unlocked = prefs.getInt("unlocked", 1).coerceIn(1, 5)
+    private var best = prefs.getInt("best", 0)
+    private var score = 0
+    private var coins = prefs.getInt("coins", 0)
+    private var lives = 3
+    private var worldWidth = 4200f
+    private var camera = 0f
+    private var px = 110f
+    private var py = 0f
+    private var vx = 0f
+    private var vy = 0f
+    private var grounded = false
+    private var facing = 1f
+    private var shield = 0f
+    private var invulnerable = 0f
+    private var moveLeft = false
+    private var moveRight = false
+    private var jumpHeld = false
+    private var jumpQueued = false
+    private var lastFrame = 0L
+    private var elapsed = 0f
+    private val platforms = mutableListOf<Platform>()
+    private val pickups = mutableListOf<PickupItem>()
+    private val enemies = mutableListOf<Enemy>()
+    private val particles = mutableListOf<Particle>()
+    private val buttons = HashMap<String, RectF>()
+    private val random = Random(82)
+    private val sky = intArrayOf(Color.rgb(99,190,235), Color.rgb(255,173,104), Color.rgb(57,95,142), Color.rgb(105,188,153), Color.rgb(37,54,93))
+    private val ground = intArrayOf(Color.rgb(75,166,91), Color.rgb(190,119,63), Color.rgb(91,110,143), Color.rgb(59,145,111), Color.rgb(82,91,126))
+    private val levelNames = arrayOf("جنگل سبز", "بیابان داغ", "کوهستان یخی", "شهر پاک", "جزیره آسمانی")
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        sw = width.toFloat().coerceAtLeast(1f)
+        sh = height.toFloat().coerceAtLeast(1f)
+        val now = SystemClock.elapsedRealtime()
+        val dt = if (lastFrame == 0L) 0.016f else ((now-lastFrame)/1000f).coerceIn(0f,0.033f)
+        lastFrame = now
+        if (screen == Screen.PLAY) update(dt)
+        drawBackground(canvas)
+        when (screen) {
+            Screen.MENU -> drawMenu(canvas)
+            Screen.LEVELS -> drawLevels(canvas)
+            Screen.PLAY -> { drawWorld(canvas); drawHud(canvas); drawControls(canvas) }
+            Screen.PAUSE -> { drawWorld(canvas); drawHud(canvas); drawOverlay(canvas,"توقف بازی","ادامه","خروج به منو") }
+            Screen.WIN -> { drawWorld(canvas); drawOverlay(canvas,"مرحله کامل شد!","مرحله بعد","انتخاب مرحله") }
+            Screen.OVER -> drawOverlay(canvas,"فرصت‌ها تمام شد!","تلاش دوباره","منوی اصلی")
+        }
+        if (screen == Screen.PLAY) postInvalidateOnAnimation()
+    }
+
+    private fun color(c: Canvas, value: Int) { p.color = value; p.style = Paint.Style.FILL; c.drawColor(value) }
+    private fun round(c: Canvas, r: RectF, radius: Float, col: Int) { p.color=col; p.style=Paint.Style.FILL; c.drawRoundRect(r,radius,radius,p) }
+    private fun text(c: Canvas, s: String, x: Float, y: Float, size: Float, col: Int=Color.WHITE, align: Paint.Align=Paint.Align.CENTER) {
+        p.color=col; p.textSize=size; p.typeface=Typeface.create("sans-serif-rounded",Typeface.BOLD); p.textAlign=align; p.setShadowLayer(3f,1f,2f,Color.argb(90,0,0,0)); c.drawText(s,x,y,p); p.clearShadowLayer()
+    }
+
+    private fun drawBackground(c: Canvas) {
+        val idx=(level-1).coerceIn(0,4)
+        val shader=LinearGradient(0f,0f,0f,sh,sky[idx],Color.rgb(19,42,76),Shader.TileMode.CLAMP)
+        p.shader=shader; c.drawRect(0f,0f,sw,sh,p); p.shader=null
+        // glowing sun and layered parallax hills
+        p.color=Color.argb(80,255,255,220); c.drawCircle(sw*.82f,sh*.18f,sh*.09f,p)
+        p.color=Color.rgb(255,235,167); c.drawCircle(sw*.82f,sh*.18f,sh*.055f,p)
+        for(i in 0..5) {
+            val x=((i*sw*.28f-(camera*.12f)% (sw*1.7f))%(sw*1.7f))-sw*.2f
+            p.color=Color.argb(110,25,75,92); val path=Path()
+            path.moveTo(x,sh*.72f); path.quadTo(x+sw*.12f,sh*.42f,x+sw*.25f,sh*.72f); path.lineTo(x+sw*.4f,sh); path.lineTo(x-sw*.1f,sh); path.close(); c.drawPath(path,p)
+        }
+        // clouds
+        for(i in 0..5) {
+            val x=((i*sw*.31f-(camera*.2f)%(sw*1.9f))%(sw*1.9f))-sw*.12f
+            p.color=Color.argb(170,255,255,255); c.drawCircle(x,sh*(.17f+(i%3)*.07f),sh*.035f,p); c.drawCircle(x+sh*.04f,sh*(.16f+(i%3)*.07f),sh*.045f,p); c.drawCircle(x+sh*.085f,sh*(.18f+(i%3)*.07f),sh*.032f,p)
         }
     }
 
-    private fun drawScene(c: Canvas) {
-        c.drawColor(Color.rgb(9,25,46))
-        paint.color=Color.rgb(19,61,79); c.drawCircle(w*.12f,h*.12f,w*.27f,paint); c.drawCircle(w*.91f,h*.24f,w*.35f,paint)
-        paint.color=Color.rgb(15,91,76); c.drawOval(-w*.2f,h*.69f,w*.58f,h*.93f,paint)
-        paint.color=Color.rgb(19,119,78); c.drawOval(w*.34f,h*.73f,w*1.2f,h*.98f,paint)
-        paint.color=Color.rgb(8,62,52); c.drawRect(0f,h*.86f,w,h,paint)
-        paint.color=Color.rgb(173,226,217)
-        for(i in 0..22) c.drawCircle((i*89%w.toInt()).toFloat(),(i*131%(h*.55f).toInt()).toFloat(),2f,paint)
-        items.forEach { item ->
-            when(item.type) {
-                Type.ENERGY -> { paint.color=Color.rgb(70,239,188); c.drawCircle(item.x,item.y,item.r,paint); paint.color=Color.WHITE; c.drawCircle(item.x-item.r*.25f,item.y-item.r*.3f,item.r*.2f,paint) }
-                Type.TRASH -> { paint.color=Color.rgb(239,100,78); c.drawRoundRect(item.x-item.r,item.y-item.r*.8f,item.x+item.r,item.y+item.r*.8f,7f,7f,paint) }
-                Type.SHIELD -> { paint.color=Color.rgb(255,207,75); c.drawCircle(item.x,item.y,item.r,paint); paint.color=Color.DKGRAY; paint.textAlign=Paint.Align.CENTER; paint.textSize=item.r*1.4f; c.drawText("+",item.x,item.y+item.r*.45f,paint) }
+    private fun makeLevel(n: Int) {
+        platforms.clear(); pickups.clear(); enemies.clear(); particles.clear()
+        level=n.coerceIn(1,5); worldWidth=4200f+(level-1)*300f
+        var x=0f
+        while(x<worldWidth) {
+            val gap=if(random.nextFloat()<.24f) 95f else 0f
+            val width=300f+random.nextFloat()*270f
+            val y=sh*.78f-random.nextFloat()*sh*.16f
+            platforms.add(Platform(x+gap,y,width,sh*.35f))
+            var cx=x+gap+90f
+            while(cx<x+gap+width-35f) {
+                if(random.nextFloat()<.76f) pickups.add(PickupItem(cx,y-55f-random.nextFloat()*35f,Pickup.COIN))
+                cx+=65f
+            }
+            if(random.nextFloat()<.65f && x>380f) enemies.add(Enemy(x+gap+width*.62f,y-35f,if(random.nextBoolean()) 1f else -1f))
+            if(random.nextFloat()<.15f) pickups.add(PickupItem(x+gap+width*.45f,y-105f,if(random.nextBoolean()) Pickup.HEART else Pickup.SHIELD))
+            x+=gap+width
+        }
+        platforms.add(Platform(worldWidth-280f,sh*.73f,350f,sh*.4f))
+        pickups.add(PickupItem(worldWidth-170f,sh*.56f,Pickup.COIN))
+        px=100f; py=sh*.4f; vx=0f; vy=0f; camera=0f; grounded=false; shield=0f; invulnerable=1.5f; elapsed=0f
+    }
+
+    private fun startGame(n: Int) {
+        score=0; lives=3; makeLevel(n); screen=Screen.PLAY; lastFrame=SystemClock.elapsedRealtime(); invalidate()
+    }
+
+    private fun update(dt: Float) {
+        elapsed+=dt
+        val speed=520f
+        val direction=(if(moveRight) 1f else 0f)-(if(moveLeft) 1f else 0f)
+        if(direction!=0f) { vx=direction*speed; facing=direction }
+        else vx*=.78f
+        if(jumpQueued && grounded) { vy=-850f; grounded=false; jumpQueued=false; tone.startTone(ToneGenerator.TONE_PROP_BEEP,55) }
+        jumpQueued=false
+        vy=(vy+2100f*dt).coerceAtMost(1150f)
+        val oldY=py
+        px=(px+vx*dt).coerceIn(0f,worldWidth-45f)
+        py+=vy*dt
+        grounded=false
+        val playerRect=RectF(px-24f,py-48f,px+24f,py+4f)
+        for(pl in platforms) {
+            val top=pl.y
+            if(vy>=0 && oldY+4f<=top+12f && py+4f>=top && px+20f>pl.x && px-20f<pl.x+pl.width) {
+                py=top-4f; vy=0f; grounded=true
             }
         }
-        drawHero(c)
-    }
-
-    private fun drawHero(c: Canvas) {
-        val x=if(hero==0f) w/2f else hero; val y=h*.79f
-        if(System.currentTimeMillis()<shieldUntil) { paint.style=Paint.Style.STROKE; paint.strokeWidth=5f; paint.color=Color.YELLOW; c.drawCircle(x,y-25f,w*.075f,paint); paint.style=Paint.Style.FILL }
-        paint.color=Color.rgb(54,207,164); c.drawRoundRect(x-w*.045f,y-49f,x+w*.045f,y+14f,16f,16f,paint)
-        paint.color=Color.rgb(238,190,139); c.drawCircle(x,y-62f,w*.036f,paint)
-        paint.color=Color.rgb(35,47,63); c.drawRoundRect(x-w*.055f,y-83f,x+w*.055f,y-68f,8f,8f,paint)
-        paint.color=Color.rgb(255,211,91); c.drawRoundRect(x-w*.05f,y+7f,x-w*.006f,y+24f,5f,5f,paint); c.drawRoundRect(x+w*.006f,y+7f,x+w*.05f,y+24f,5f,5f,paint)
-        paint.color=Color.WHITE; c.drawCircle(x+w*.012f,y-64f,3f,paint)
-    }
-
-    private fun tick(dt: Float, now: Long) {
-        val level=score/12
-        target=target.coerceIn(w*.06f,w*.94f); hero+=(target-hero)*min(1f,dt*12f)
-        spawn+=dt
-        if(spawn>max(.34f,1f-level*.06f)) {
-            spawn=0f
-            val type=when(rng.nextInt(10)){in 0..5->Type.ENERGY;in 6..8->Type.TRASH;else->Type.SHIELD}
-            items.add(Item(w*(.08f+rng.nextFloat()*.84f),-30f,w*.027f,h*(.27f+level*.035f),type))
-        }
-        val it=items.iterator()
-        while(it.hasNext()) {
-            val d=it.next(); d.y+=d.speed*dt
-            if(abs(d.x-hero)<d.r+w*.045f && abs(d.y-h*.79f)<d.r+35f) {
-                when(d.type) {
-                    Type.ENERGY -> score++
-                    Type.SHIELD -> shieldUntil=now+6500L
-                    Type.TRASH -> if(now>shieldUntil) { lives--; if(lives<=0) finish() }
+        if(py>sh+100f) hurt()
+        val hero=RectF(px-22f,py-47f,px+22f,py+3f)
+        pickups.forEach { item ->
+            if(!item.taken && RectF(item.x-20f,item.y-20f,item.x+20f,item.y+20f).intersect(hero)) {
+                item.taken=true
+                when(item.kind) {
+                    Pickup.COIN -> { score+=10; coins++; tone.startTone(ToneGenerator.TONE_PROP_ACK,65); repeat(7){particles.add(Particle(item.x,item.y,random.nextFloat()*260-130f,-random.nextFloat()*260,0.45f,Color.YELLOW))} }
+                    Pickup.HEART -> { lives=(lives+1).coerceAtMost(5); tone.startTone(ToneGenerator.TONE_PROP_ACK,90) }
+                    Pickup.SHIELD -> { shield=8f; tone.startTone(ToneGenerator.TONE_PROP_BEEP2,100) }
                 }
-                it.remove()
-            } else if(d.y>h+40f) it.remove()
+            }
+        }
+        enemies.forEach { e ->
+            if(e.alive) {
+                e.x+=e.direction*(115f+level*14f)*dt
+                val platform=platforms.firstOrNull { e.x>=it.x && e.x<=it.x+it.width && abs((it.y-35f)-e.y)<120f }
+                if(platform==null) e.direction*=-1f
+                if(hero.intersect(RectF(e.x-25f,e.y-25f,e.x+25f,e.y+22f))) {
+                    if(vy>120f && py<e.y) { e.alive=false; vy=-430f; score+=30; tone.startTone(ToneGenerator.TONE_PROP_ACK,80) }
+                    else if(invulnerable<=0f && shield<=0f) hurt()
+                }
+            }
+        }
+        shield=(shield-dt).coerceAtLeast(0f); invulnerable=(invulnerable-dt).coerceAtLeast(0f)
+        particles.forEach { it.x+=it.vx*dt; it.y+=it.vy*dt; it.vy+=600f*dt; it.life-=dt }
+        particles.removeAll { it.life<=0f }
+        camera=(px-sw*.35f).coerceIn(0f,(worldWidth-sw).coerceAtLeast(0f))
+        if(px>=worldWidth-120f) {
+            score+=100
+            best=max(best,score); prefs.edit().putInt("best",best).putInt("coins",coins).apply()
+            unlocked=max(unlocked,min(5,level+1)); prefs.edit().putInt("unlocked",unlocked).apply()
+            screen=Screen.WIN
         }
         if(score>best) { best=score; prefs.edit().putInt("best",best).apply() }
     }
 
-    private fun finish() { mode=Mode.OVER; last=0L }
+    private fun hurt() {
+        if(invulnerable>0f || shield>0f) return
+        lives--; invulnerable=1.8f; vy=-360f
+        tone.startTone(ToneGenerator.TONE_PROP_NACK,150)
+        if(lives<=0) { screen=Screen.OVER; prefs.edit().putInt("coins",coins).apply() }
+    }
+
+    private fun drawWorld(c: Canvas) {
+        c.save(); c.translate(-camera,0f)
+        // ground/platforms with grass, dirt layers and stones
+        platforms.forEach { pl ->
+            round(c,RectF(pl.x,pl.y,pl.x+pl.width,pl.y+pl.height),14f,ground[level-1])
+            round(c,RectF(pl.x,pl.y,pl.x+pl.width,pl.y+18f),9f,Color.rgb(94,205,111))
+            p.color=Color.argb(65,20,35,28)
+            for(k in 0 until (pl.width/55f).toInt()) c.drawCircle(pl.x+22f+k*55f,pl.y+52f,5f,p)
+        }
+        // flag and goal arch
+        round(c,RectF(worldWidth-120f,sh*.28f,worldWidth-105f,sh*.73f),5f,Color.WHITE)
+        val flag=Path(); flag.moveTo(worldWidth-105f,sh*.3f); flag.lineTo(worldWidth-18f,sh*.35f); flag.lineTo(worldWidth-105f,sh*.42f); flag.close(); p.color=Color.rgb(255,214,78); c.drawPath(flag,p)
+        pickups.filter{!it.taken}.forEach { item ->
+            val bob=sin(elapsed*4f+item.x*.03f)*6f
+            when(item.kind) {
+                Pickup.COIN -> { p.color=Color.rgb(255,197,47); c.drawCircle(item.x,item.y+bob,17f,p); p.color=Color.rgb(255,239,137); p.style=Paint.Style.STROKE; p.strokeWidth=4f; c.drawCircle(item.x,item.y+bob,11f,p); p.style=Paint.Style.FILL }
+                Pickup.HEART -> { drawHeart(c,item.x,item.y+bob,20f) }
+                Pickup.SHIELD -> { p.color=Color.rgb(65,218,248); p.style=Paint.Style.STROKE; p.strokeWidth=5f; c.drawCircle(item.x,item.y+bob,19f,p); p.style=Paint.Style.FILL; text(c,"✦",item.x,item.y+bob+7f,22f,Color.WHITE) }
+            }
+        }
+        enemies.filter{it.alive}.forEach { drawEnemy(c,it.x,it.y) }
+        particles.forEach { p.color=it.color; p.alpha=(255*(it.life/.45f).coerceIn(0f,1f)).toInt(); c.drawCircle(it.x,it.y,5f,p); p.alpha=255 }
+        drawHero(c)
+        c.restore()
+    }
+
+    private fun drawHero(c: Canvas) {
+        val blink=invulnerable>0f && (elapsed*12f).toInt()%2==0
+        if(blink) return
+        val x=px; val y=py
+        if(shield>0f) { p.color=Color.argb(75,80,224,255); c.drawCircle(x,y-20f,55f,p); p.color=Color.CYAN; p.style=Paint.Style.STROKE; p.strokeWidth=3f; c.drawCircle(x,y-20f,55f,p); p.style=Paint.Style.FILL }
+        // legs, boots, body, backpack, face, cap and eyes
+        round(c,RectF(x-19f,y-5f,x-3f,y+14f),6f,Color.rgb(44,55,89)); round(c,RectF(x+4f,y-5f,x+20f,y+14f),6f,Color.rgb(44,55,89))
+        round(c,RectF(x-23f,y+8f,x-1f,y+17f),5f,Color.rgb(31,35,51)); round(c,RectF(x+2f,y+8f,x+24f,y+17f),5f,Color.rgb(31,35,51))
+        round(c,RectF(x-25f,y-44f,x+24f,y+2f),11f,Color.rgb(29,174,128))
+        round(c,RectF(x-30f,y-39f,x-22f,y-8f),4f,Color.rgb(255,190,75))
+        p.color=Color.rgb(244,194,145); c.drawCircle(x+facing*4f,y-57f,19f,p)
+        round(c,RectF(x-23f,y-78f,x+23f,y-65f),7f,Color.rgb(238,91,67))
+        round(c,RectF(x+facing*2f,y-68f,x+facing*25f,y-62f),4f,Color.rgb(238,91,67))
+        p.color=Color.WHITE; c.drawCircle(x+facing*10f,y-59f,4f,p); p.color=Color.rgb(25,40,55); c.drawCircle(x+facing*11f,y-59f,2f,p)
+        // small leaf badge
+        p.color=Color.rgb(174,245,104); c.drawOval(x-7f,y-30f,x+7f,y-20f,p)
+    }
+
+    private fun drawEnemy(c: Canvas,x:Float,y:Float) {
+        p.color=Color.rgb(91,68,58); c.drawOval(x-26f,y-20f,x+26f,y+19f,p)
+        p.color=Color.rgb(190,104,75); c.drawOval(x-22f,y-27f,x+22f,y+12f,p)
+        p.color=Color.WHITE; c.drawCircle(x-9f,y-8f,6f,p); c.drawCircle(x+9f,y-8f,6f,p)
+        p.color=Color.rgb(28,38,51); c.drawCircle(x-8f,y-8f,2.5f,p); c.drawCircle(x+10f,y-8f,2.5f,p)
+        p.color=Color.rgb(75,47,45); c.drawOval(x-12f,y+5f,x+12f,y+11f,p)
+    }
+
+    private fun drawHeart(c:Canvas,x:Float,y:Float,size:Float) {
+        val path=Path(); path.moveTo(x,y+size*.7f); path.cubicTo(x-size*1.5f,y-size*.2f,x-size*.8f,y-size,x,y-size*.35f); path.cubicTo(x+size*.8f,y-size,x+size*1.5f,y-size*.2f,x,y+size*.7f); p.color=Color.rgb(255,82,111); c.drawPath(path,p)
+    }
+
     private fun drawHud(c:Canvas) {
-        paint.color=Color.WHITE; paint.textSize=w*.045f; paint.textAlign=Paint.Align.LEFT; c.drawText("ENERGY  $score",w*.06f,h*.07f,paint)
-        paint.textAlign=Paint.Align.RIGHT; c.drawText("♥ ".repeat(lives),w*.94f,h*.07f,paint)
-        pauseButton.set(w*.83f,h*.09f,w*.96f,h*.15f); paint.color=Color.WHITE; c.drawRoundRect(pauseButton,15f,15f,paint)
-        paint.color=Color.DKGRAY; paint.textAlign=Paint.Align.CENTER; paint.textSize=w*.04f; c.drawText("Ⅱ",pauseButton.centerX(),pauseButton.centerY()+w*.014f,paint)
+        round(c,RectF(18f,14f,sw*.48f,64f),22f,Color.argb(180,12,30,51))
+        text(c,"مرحله $level  •  امتیاز $score",sw*.25f,47f,20f)
+        text(c,"● ".repeat(lives),sw*.78f,48f,22f,Color.rgb(255,95,117))
+        round(c,RectF(sw*.87f,15f,sw-18f,60f),18f,Color.argb(180,12,30,51))
+        text(c,"Ⅱ",sw*.935f,46f,23f)
+        buttons["pause"]=RectF(sw*.87f,10f,sw-10f,66f)
+    }
+
+    private fun drawControls(c:Canvas) {
+        val y=sh-94f
+        buttons["left"]=RectF(22f,y,112f,sh-18f); buttons["right"]=RectF(124f,y,214f,sh-18f); buttons["jump"]=RectF(sw-142f,y-18f,sw-22f,sh-10f)
+        round(c,buttons["left"]!!,22f,Color.argb(110,255,255,255)); round(c,buttons["right"]!!,22f,Color.argb(110,255,255,255)); round(c,buttons["jump"]!!,34f,Color.argb(180,45,199,151))
+        text(c,"◀",67f,y+48f,31f,Color.WHITE); text(c,"▶",169f,y+48f,31f,Color.WHITE); text(c,"پرش",sw-82f,y+43f,22f,Color.WHITE)
     }
 
     private fun drawMenu(c:Canvas) {
-        drawPanel(c); paint.textAlign=Paint.Align.CENTER; paint.color=Color.rgb(103,242,196); paint.textSize=w*.105f
-        c.drawText("EARTH",w/2f,h*.26f,paint); c.drawText("RESCUE",w/2f,h*.37f,paint)
-        paint.color=Color.WHITE; paint.textSize=w*.043f; c.drawText("قهرمان زمین باش!",w/2f,h*.45f,paint)
-        paint.textSize=w*.036f; c.drawText("انرژی‌ها را جمع کن؛ از زباله‌ها دوری کن",w/2f,h*.51f,paint)
-        mainButton.set(w*.18f,h*.59f,w*.82f,h*.69f); drawButton(c,mainButton,"شروع بازی")
-        paint.color=Color.WHITE; paint.textSize=w*.038f; c.drawText("بهترین رکورد: $best",w/2f,h*.77f,paint)
-        c.drawText("برای حرکت، انگشتت را چپ و راست بکش",w/2f,h*.84f,paint)
+        text(c,"EARTH",sw/2f,sh*.25f,62f,Color.rgb(160,255,207)); text(c,"RESCUE",sw/2f,sh*.37f,62f,Color.WHITE)
+        text(c,"ماجراجویی برای نجات سیاره",sw/2f,sh*.46f,25f)
+        val b=RectF(sw*.29f,sh*.55f,sw*.71f,sh*.67f); round(c,b,28f,Color.rgb(34,190,137)); text(c,"شروع بازی",sw/2f,sh*.625f,28f,Color.rgb(8,48,48)); buttons["start"]=b
+        val l=RectF(sw*.29f,sh*.70f,sw*.71f,sh*.81f); round(c,l,26f,Color.argb(190,255,255,255)); text(c,"انتخاب مرحله",sw/2f,sh*.77f,24f,Color.rgb(20,54,75)); buttons["levels"]=l
+        text(c,"بهترین امتیاز: $best     سکه‌ها: $coins",sw/2f,sh*.9f,19f)
     }
 
-    private fun drawDialog(c:Canvas,title:String,primary:String,secondary:String) {
-        drawPanel(c); paint.textAlign=Paint.Align.CENTER; paint.color=Color.WHITE; paint.textSize=w*.07f; c.drawText(title,w/2f,h*.35f,paint)
-        paint.textSize=w*.043f; c.drawText("امتیاز: $score     رکورد: $best",w/2f,h*.44f,paint)
-        mainButton.set(w*.16f,h*.54f,w*.84f,h*.64f); drawButton(c,mainButton,primary)
-        secondButton.set(w*.16f,h*.68f,w*.84f,h*.78f); drawButton(c,secondButton,secondary)
+    private fun drawLevels(c:Canvas) {
+        text(c,"انتخاب جهان",sw/2f,sh*.15f,36f)
+        for(i in 1..5) {
+            val col=(i-1)%3; val row=(i-1)/3
+            val r=RectF(sw*.12f+col*sw*.27f,sh*.28f+row*sh*.24f,sw*.34f+col*sw*.27f,sh*.46f+row*sh*.24f)
+            val open=i<=unlocked; round(c,r,18f,if(open) ground[i-1] else Color.DKGRAY)
+            text(c,"$i",r.centerX(),r.centerY()-4f,30f); text(c,if(open) levelNames[i-1] else "قفل",r.centerX(),r.bottom-13f,14f)
+            buttons["level$i"]=r
+        }
+        val back=RectF(sw*.38f,sh*.82f,sw*.62f,sh*.92f); round(c,back,20f,Color.WHITE); text(c,"بازگشت",sw/2f,sh*.885f,22f,Color.DKGRAY); buttons["back"]=back
     }
-    private fun drawPanel(c:Canvas) { paint.color=Color.argb(225,5,20,34); c.drawRoundRect(w*.07f,h*.16f,w*.93f,h*.94f,34f,34f,paint) }
-    private fun drawButton(c:Canvas,r:RectF,label:String) { paint.color=Color.rgb(56,203,157); c.drawRoundRect(r,22f,22f,paint); paint.color=Color.rgb(8,40,43); paint.textAlign=Paint.Align.CENTER; paint.textSize=w*.047f; c.drawText(label,r.centerX(),r.centerY()+w*.016f,paint) }
 
-    private fun start() { items.clear(); score=0; lives=3; spawn=0f; hero=w/2f; target=hero; shieldUntil=0L; mode=Mode.PLAY; last=System.currentTimeMillis(); invalidate() }
+    private fun drawOverlay(c:Canvas,title:String,primary:String,secondary:String) {
+        p.color=Color.argb(185,4,15,32); c.drawRect(0f,0f,sw,sh,p)
+        round(c,RectF(sw*.24f,sh*.2f,sw*.76f,sh*.83f),30f,Color.rgb(17,44,65))
+        text(c,title,sw/2f,sh*.34f,35f)
+        text(c,"امتیاز: $score     رکورد: $best",sw/2f,sh*.43f,21f)
+        val a=RectF(sw*.31f,sh*.52f,sw*.69f,sh*.63f); round(c,a,20f,Color.rgb(44,197,145)); text(c,primary,sw/2f,sh*.59f,23f,Color.rgb(10,45,42)); buttons["primary"]=a
+        val b=RectF(sw*.31f,sh*.67f,sw*.69f,sh*.77f); round(c,b,20f,Color.WHITE); text(c,secondary,sw/2f,sh*.735f,20f,Color.rgb(20,45,65)); buttons["secondary"]=b
+    }
+
+    private fun hit(name:String,x:Float,y:Float)=buttons[name]?.contains(x,y)==true
 
     override fun onTouchEvent(e:MotionEvent):Boolean {
-        when(e.action) {
-            MotionEvent.ACTION_DOWN,MotionEvent.ACTION_MOVE -> { if(mode==Mode.PLAY && e.y>h*.17f) target=e.x.coerceIn(w*.06f,w*.94f); return true }
-            MotionEvent.ACTION_UP -> {
-                when(mode) {
-                    Mode.MENU -> if(mainButton.contains(e.x,e.y)) start()
-                    Mode.PLAY -> if(pauseButton.contains(e.x,e.y)) { mode=Mode.PAUSE; last=0L }
-                    Mode.PAUSE -> if(mainButton.contains(e.x,e.y)) { mode=Mode.PLAY; last=System.currentTimeMillis() } else if(secondButton.contains(e.x,e.y)) mode=Mode.MENU
-                    Mode.OVER -> if(mainButton.contains(e.x,e.y)) start() else if(secondButton.contains(e.x,e.y)) mode=Mode.MENU
+        val x=e.x; val y=e.y
+        when(e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if(screen==Screen.PLAY) {
+                    if(hit("pause",x,y)) { screen=Screen.PAUSE; moveLeft=false; moveRight=false; invalidate(); return true }
+                    if(hit("left",x,y)) moveLeft=true
+                    if(hit("right",x,y)) moveRight=true
+                    if(hit("jump",x,y)) jumpQueued=true
+                }
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> if(screen==Screen.PLAY) {
+                moveLeft=false; moveRight=false
+                for(i in 0 until e.pointerCount) {
+                    val tx=e.getX(i); val ty=e.getY(i)
+                    if(buttons["left"]?.contains(tx,ty)==true) moveLeft=true
+                    if(buttons["right"]?.contains(tx,ty)==true) moveRight=true
+                    if(buttons["jump"]?.contains(tx,ty)==true) jumpQueued=true
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                if(screen==Screen.PLAY) { moveLeft=false; moveRight=false; return true }
+                when(screen) {
+                    Screen.MENU -> if(hit("start",x,y)) startGame(1) else if(hit("levels",x,y)) screen=Screen.LEVELS
+                    Screen.LEVELS -> {
+                        if(hit("back",x,y)) screen=Screen.MENU
+                        else for(i in 1..5) if(hit("level$i",x,y) && i<=unlocked) startGame(i)
+                    }
+                    Screen.PAUSE -> if(hit("primary",x,y)) { screen=Screen.PLAY; lastFrame=SystemClock.elapsedRealtime() } else if(hit("secondary",x,y)) screen=Screen.MENU
+                    Screen.WIN -> if(hit("primary",x,y)) startGame((level+1).coerceAtMost(5)) else if(hit("secondary",x,y)) screen=Screen.LEVELS
+                    Screen.OVER -> if(hit("primary",x,y)) startGame(level) else if(hit("secondary",x,y)) screen=Screen.MENU
+                    else -> Unit
                 }
                 invalidate(); return true
             }
         }
         return true
     }
+
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); tone.release() }
 }
