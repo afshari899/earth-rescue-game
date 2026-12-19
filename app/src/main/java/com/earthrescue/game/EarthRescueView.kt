@@ -33,7 +33,7 @@ class EarthRescueView(context: Context) : View(context) {
     private var endlessSegments = 0
     private var endlessScoreRemainder = 0f
     private var endlessBest = prefs.getInt("endless_best", 0)
-    private var selectedSkin = prefs.getInt("selected_skin", 0).coerceIn(0, 9)
+    private var selectedSkin = prefs.getInt("selected_skin", 0).coerceIn(0, 10)
     private var ownedSkins = (prefs.getStringSet("owned_skins", setOf("0")) ?: setOf("0")).toMutableSet()
     private var campaignComplete = prefs.getBoolean("campaign_complete", false)
     private val skinNames = arrayOf(
@@ -712,20 +712,69 @@ class EarthRescueView(context: Context) : View(context) {
         val blink=invulnerable>0f && (elapsed*12f).toInt()%2==0
         if(blink) return
         val x=px; val y=py
+        val accent=skinAccents[selectedSkin]
         if(shield>0f) { p.color=Color.argb(75,80,224,255); c.drawCircle(x,y-20f,55f,p); p.color=Color.CYAN; p.style=Paint.Style.STROKE; p.strokeWidth=3f; c.drawCircle(x,y-20f,55f,p); p.style=Paint.Style.FILL }
-        // legs, boots, body, backpack, face, cap and eyes
+        // Distinct silhouettes: hero/king capes, ninja scarf and Joker hair.
+        when(selectedSkin) {
+            6,9 -> {
+                val cape=Path(); cape.moveTo(x-18f,y-42f); cape.lineTo(x-36f,y+13f); cape.lineTo(x+34f,y+13f); cape.lineTo(x+17f,y-42f); cape.close()
+                p.color=if(selectedSkin==9) Color.rgb(174,34,48) else Color.rgb(197,45,57); c.drawPath(cape,p)
+            }
+            5 -> {
+                p.color=Color.rgb(49,171,78)
+                c.drawOval(x-22f,y-79f,x-6f,y-52f,p); c.drawOval(x+6f,y-79f,x+22f,y-52f,p)
+            }
+            10 -> {
+                p.color=Color.rgb(24,28,37); c.drawRoundRect(x-21f,y-58f,x+22f,y-42f,5f,5f,p)
+            }
+        }
+        // Legs and boots.
         round(c,RectF(x-19f,y-5f,x-3f,y+14f),6f,Color.rgb(44,55,89)); round(c,RectF(x+4f,y-5f,x+20f,y+14f),6f,Color.rgb(44,55,89))
         round(c,RectF(x-23f,y+8f,x-1f,y+17f),5f,Color.rgb(31,35,51)); round(c,RectF(x+2f,y+8f,x+24f,y+17f),5f,Color.rgb(31,35,51))
+        // Cape/hood sits behind the torso.
         round(c,RectF(x-25f,y-44f,x+24f,y+2f),11f,skinBodies[selectedSkin])
         round(c,RectF(x-30f,y-39f,x-22f,y-8f),4f,Color.rgb(255,190,75))
-        p.color=Color.rgb(244,194,145); c.drawCircle(x+facing*4f,y-57f,19f,p)
-        round(c,RectF(x-23f,y-78f,x+23f,y-65f),7f,skinCaps[selectedSkin])
-        round(c,RectF(x+facing*2f,y-68f,x+facing*25f,y-62f),4f,skinCaps[selectedSkin])
-        // Two clear eyes with pupils looking in the movement direction.
-        p.color=Color.WHITE; c.drawCircle(x+facing*5f,y-62f,5f,p); c.drawCircle(x+facing*15f,y-56f,4f,p)
-        p.color=Color.rgb(25,40,55); c.drawCircle(x+facing*8f,y-62f,2.3f,p); c.drawCircle(x+facing*18f,y-56f,2f,p)
-        // small leaf badge
-        p.color=Color.rgb(174,245,104); c.drawOval(x-7f,y-30f,x+7f,y-20f,p)
+        // Football shirts: vertical club-colour stripes and shirt numbers.
+        if(selectedSkin==7) {
+            p.color=Color.rgb(177,24,53)
+            c.drawRect(x-14f,y-39f,x-5f,y-4f,p); c.drawRect(x+5f,y-39f,x+14f,y-4f,p)
+            text(c,"10",x,y-17f,12f,Color.WHITE)
+        } else if(selectedSkin==8) {
+            p.color=Color.rgb(242,242,248); c.drawRect(x-12f,y-39f,x+12f,y-4f,p)
+            p.color=Color.rgb(224,183,70); p.style=Paint.Style.STROKE; p.strokeWidth=2f
+            c.drawRoundRect(x-25f,y-44f,x+24f,y+2f,11f,11f,p); p.style=Paint.Style.FILL
+            text(c,"7",x,y-17f,13f,Color.rgb(203,155,42))
+        } else if(selectedSkin==6) {
+            val star=Path(); star.moveTo(x,y-37f); star.lineTo(x+7f,y-24f); star.lineTo(x+21f,y-23f); star.lineTo(x+10f,y-14f); star.lineTo(x+14f,y-1f); star.lineTo(x,y-9f); star.lineTo(x-14f,y-1f); star.lineTo(x-10f,y-14f); star.lineTo(x-21f,y-23f); star.lineTo(x-7f,y-24f); star.close()
+            p.color=Color.YELLOW; c.drawPath(star,p)
+        } else if(accent!=Color.TRANSPARENT) {
+            p.color=accent; c.drawCircle(x,y-23f,6f,p)
+        }
+        // Face, balanced eyes and a friendly smile.
+        p.color=Color.rgb(244,194,145); c.drawCircle(x,y-57f,19f,p)
+        if(selectedSkin==5) {
+            p.color=Color.rgb(49,171,78); c.drawOval(x-22f,y-76f,x+22f,y-67f,p)
+        } else {
+            round(c,RectF(x-23f,y-78f,x+23f,y-65f),7f,skinCaps[selectedSkin])
+        }
+        if(selectedSkin==9) {
+            // Golden king crown.
+            val crown=Path(); crown.moveTo(x-24f,y-74f); crown.lineTo(x-25f,y-94f); crown.lineTo(x-10f,y-83f); crown.lineTo(x,y-99f); crown.lineTo(x+10f,y-83f); crown.lineTo(x+25f,y-94f); crown.lineTo(x+24f,y-74f); crown.close()
+            p.color=Color.rgb(255,211,66); c.drawPath(crown,p)
+            p.color=Color.rgb(255,247,189); c.drawCircle(x,y-88f,3f,p)
+        }
+        if(selectedSkin==10) {
+            p.color=Color.rgb(25,29,39); c.drawRoundRect(x-19f,y-58f,x+19f,y-45f,5f,5f,p)
+        }
+        p.color=Color.WHITE
+        c.drawCircle(x-7f,y-61f,5f,p); c.drawCircle(x+7f,y-61f,5f,p)
+        p.color=Color.rgb(25,35,48)
+        c.drawCircle(x-6f+facing*2f,y-61f,2.4f,p); c.drawCircle(x+8f+facing*2f,y-61f,2.4f,p)
+        // A visible curved smile; Joker gets a wider red grin, but remains an original costume design.
+        val smile=Path(); smile.moveTo(x-8f,y-49f); smile.quadTo(x,y-40f,x+9f,y-49f)
+        p.color=if(selectedSkin==5) Color.rgb(150,27,42) else Color.rgb(105,54,43)
+        p.style=Paint.Style.STROKE; p.strokeWidth=if(selectedSkin==5) 3.5f else 2.5f
+        c.drawPath(smile,p); p.style=Paint.Style.FILL
     }
 
     // Each chapter has its own enemy silhouette. Flying creatures are drawn around their airborne centre.
@@ -793,14 +842,19 @@ class EarthRescueView(context: Context) : View(context) {
     }
 
     private fun drawHud(c:Canvas) {
-        round(c,RectF(18f,14f,sw*.48f,64f),22f,Color.argb(180,12,30,51))
-        text(c,if(endlessMode) "بی‌پایان  •  امتیاز $score" else "مرحله $level  •  امتیاز $score",sw*.25f,47f,20f)
-        text(c,if(endlessMode) "رکورد: $endlessBest" else "بلور پاکسازی: $crystals / $targetCrystals",sw*.53f,47f,17f,Color.CYAN)
-        if(missionMessageTime>0f) text(c,missionMessage,sw*.5f,sh*.16f,20f,Color.rgb(190,255,225))
-        text(c,"● ".repeat(lives),sw*.78f,48f,22f,Color.rgb(255,95,117))
-        round(c,RectF(sw*.87f,15f,sw-18f,60f),18f,Color.argb(180,12,30,51))
-        text(c,"Ⅱ",sw*.935f,46f,23f)
-        buttons["pause"]=RectF(sw*.87f,10f,sw-10f,66f)
+        round(c,RectF(12f,12f,sw*.36f,62f),18f,Color.argb(180,12,30,51))
+        text(c,if(endlessMode) "بی‌پایان • $score" else "مرحله $level • $score",sw*.19f,44f,18f)
+        text(c,if(endlessMode) "رکورد: $endlessBest" else "بلور: $crystals/$targetCrystals",sw*.50f,43f,15f,Color.CYAN)
+        if(missionMessageTime>0f) text(c,missionMessage,sw*.5f,sh*.16f,18f,Color.rgb(190,255,225))
+        text(c,"● ".repeat(lives),sw*.72f,43f,20f,Color.rgb(255,95,117))
+        val home=RectF(sw*.80f,12f,sw*.89f,62f)
+        round(c,home,15f,Color.argb(205,24,83,104))
+        text(c,"خانه",home.centerX(),43f,15f)
+        buttons["home"]=home
+        val pause=RectF(sw*.90f,12f,sw-10f,62f)
+        round(c,pause,15f,Color.argb(180,12,30,51))
+        text(c,"Ⅱ",pause.centerX(),44f,21f)
+        buttons["pause"]=pause
     }
 
     private fun drawControls(c:Canvas) {
@@ -821,27 +875,42 @@ class EarthRescueView(context: Context) : View(context) {
     }
 
     private fun drawShop(c:Canvas) {
-        text(c,"فروشگاه اسکین",sw/2f,sh*.13f,34f)
-        text(c,"سکه‌های قابل خرج: $coins",sw/2f,sh*.22f,21f,Color.rgb(255,224,123))
+        text(c,"فروشگاه اسکین",sw/2f,sh*.10f,30f)
+        text(c,"سکه‌ها: $coins",sw/2f,sh*.18f,17f,Color.rgb(255,224,123))
         for(i in skinNames.indices) {
-            val left=sw*.025f+i*sw*.194f
-            val rect=RectF(left,sh*.30f,left+sw*.174f,sh*.77f)
-            val owned=i.toString() in ownedSkins
+            val col=i%6
+            val row=i/6
+            val left=sw*.02f+col*sw*.16f
+            val top=sh*.23f+row*sh*.36f
+            val rect=RectF(left,top,left+sw*.145f,top+sh*.32f)
+            val owned=i.toString() in ownedSkins || (i==9 && campaignComplete)
             val selected=i==selectedSkin
-            round(c,rect,18f,if(selected) Color.rgb(36,105,87) else Color.argb(195,17,45,68))
-            p.color=skinBodies[i]; c.drawRoundRect(rect.centerX()-22f,rect.top+55f,rect.centerX()+22f,rect.top+112f,12f,12f,p)
-            p.color=skinCaps[i]; c.drawRoundRect(rect.centerX()-23f,rect.top+38f,rect.centerX()+23f,rect.top+52f,6f,6f,p)
-            p.color=Color.rgb(244,194,145); c.drawCircle(rect.centerX(),rect.top+27f,17f,p)
-            p.color=Color.WHITE; c.drawCircle(rect.centerX()-6f,rect.top+24f,4f,p); c.drawCircle(rect.centerX()+6f,rect.top+24f,4f,p)
-            p.color=Color.rgb(30,38,48); c.drawCircle(rect.centerX()-5f,rect.top+24f,1.8f,p); c.drawCircle(rect.centerX()+7f,rect.top+24f,1.8f,p)
-            text(c,skinNames[i],rect.centerX(),rect.top+145f,16f)
-            val status=when { selected -> "انتخاب شده"; owned -> "انتخاب اسکین"; else -> "قیمت: "+skinPrices[i] }
-            text(c,status,rect.centerX(),rect.bottom-27f,15f,if(owned) Color.rgb(158,255,202) else Color.rgb(255,220,122))
+            round(c,rect,14f,if(selected) Color.rgb(36,105,87) else Color.argb(205,17,45,68))
+            // Mini character preview, with eyes and a smile.
+            p.color=skinBodies[i]; c.drawRoundRect(rect.centerX()-17f,top+60f,rect.centerX()+17f,top+104f,9f,9f,p)
+            p.color=skinCaps[i]; c.drawRoundRect(rect.centerX()-19f,top+44f,rect.centerX()+19f,top+55f,5f,5f,p)
+            p.color=Color.rgb(244,194,145); c.drawCircle(rect.centerX(),top+34f,15f,p)
+            p.color=Color.WHITE; c.drawCircle(rect.centerX()-5f,top+31f,4f,p); c.drawCircle(rect.centerX()+5f,top+31f,4f,p)
+            p.color=Color.rgb(25,35,48); c.drawCircle(rect.centerX()-4f,top+31f,1.8f,p); c.drawCircle(rect.centerX()+6f,top+31f,1.8f,p)
+            p.color=Color.rgb(105,54,43); p.style=Paint.Style.STROKE; p.strokeWidth=2f
+            val grin=Path(); grin.moveTo(rect.centerX()-6f,top+42f); grin.quadTo(rect.centerX(),top+48f,rect.centerX()+6f,top+42f); c.drawPath(grin,p); p.style=Paint.Style.FILL
+            if(i==9) {
+                val crown=Path(); crown.moveTo(rect.centerX()-18f,top+22f); crown.lineTo(rect.centerX()-19f,top+8f); crown.lineTo(rect.centerX()-8f,top+17f); crown.lineTo(rect.centerX(),top+3f); crown.lineTo(rect.centerX()+8f,top+17f); crown.lineTo(rect.centerX()+19f,top+8f); crown.lineTo(rect.centerX()+18f,top+22f); crown.close()
+                p.color=Color.rgb(255,211,66); c.drawPath(crown,p)
+            }
+            text(c,skinNames[i],rect.centerX(),top+132f,12f)
+            val status=when {
+                selected -> "انتخاب شده"
+                i==9 && !campaignComplete -> "پایان ۲۵ مرحله"
+                owned -> "انتخاب اسکین"
+                else -> "قیمت: "+skinPrices[i]
+            }
+            text(c,status,rect.centerX(),rect.bottom-12f,11f,if(owned) Color.rgb(158,255,202) else Color.rgb(255,220,122))
             buttons["skin$i"]=rect
         }
-        val back=RectF(sw*.41f,sh*.83f,sw*.59f,sh*.94f)
-        round(c,back,20f,Color.WHITE); text(c,"بازگشت",sw/2f,sh*.90f,20f,Color.DKGRAY); buttons["shopBack"]=back
-        if(missionMessageTime>0f) text(c,missionMessage,sw/2f,sh*.985f,16f,Color.rgb(255,230,150))
+        val back=RectF(sw*.42f,sh*.91f,sw*.58f,sh*.985f)
+        round(c,back,14f,Color.WHITE); text(c,"بازگشت",sw/2f,sh*.965f,17f,Color.DKGRAY); buttons["shopBack"]=back
+        if(missionMessageTime>0f) text(c,missionMessage,sw*.5f,sh*.89f,14f,Color.rgb(255,230,150))
     }
 
     private fun drawLevels(c:Canvas) {
@@ -883,6 +952,14 @@ class EarthRescueView(context: Context) : View(context) {
         when(e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if(screen==Screen.PLAY) {
+                    if(hit("home",x,y)) {
+                        moveLeft=false; moveRight=false; jumpQueued=false
+                        endlessMode=false
+                        prefs.edit().putInt("coins",coins).putInt("endless_best",endlessBest).apply()
+                        screen=Screen.MENU
+                        invalidate()
+                        return true
+                    }
                     if(hit("pause",x,y)) { screen=Screen.PAUSE; moveLeft=false; moveRight=false; invalidate(); return true }
                     if(hit("left",x,y)) moveLeft=true
                     if(hit("right",x,y)) moveRight=true
@@ -922,7 +999,7 @@ class EarthRescueView(context: Context) : View(context) {
                         else for(i in skinNames.indices) if(hit("skin$i",x,y)) buyOrSelectSkin(i)
                     }
                     Screen.PAUSE -> if(hit("primary",x,y)) { screen=Screen.PLAY; lastFrame=SystemClock.elapsedRealtime() } else if(hit("secondary",x,y)) screen=Screen.MENU
-                    Screen.WIN -> if(hit("primary",x,y)) { if(level<25) startGame(level+1) else screen=Screen.LEVELS } else if(hit("secondary",x,y)) screen=Screen.LEVELS
+                    Screen.WIN -> if(hit("primary",x,y)) { if(level<25) startGame(level+1) else screen=Screen.LEVELS } else if(hit("secondary",x,y)) { endlessMode=false; screen=Screen.LEVELS }
                     Screen.OVER -> if(hit("primary",x,y)) { if(endlessMode) startEndless() else startGame(level) } else if(hit("secondary",x,y)) { endlessMode=false; screen=Screen.MENU }
                     else -> Unit
                 }
