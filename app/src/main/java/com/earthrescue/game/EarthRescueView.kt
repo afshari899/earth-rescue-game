@@ -39,20 +39,20 @@ class EarthRescueView(context: Context) : View(context) {
     private var campaignComplete = prefs.getBoolean("campaign_complete", false)
     private val skinNames = arrayOf(
         "سبز پیش‌فرض", "آبی یخی", "طلایی", "بنفش", "آتشین",
-        "جوکر", "ابرقهرمان", "مسی", "رونالدو", "پادشاه", "نینجا", "شبح آذرخش", "شعله نارنجی"
+        "جوکر", "جنگجو", "مسی", "رونالدو", "پادشاه", "نینجا", "شبح آذرخش", "شعله نارنجی"
     )
     private val skinPrices = intArrayOf(0,80,150,240,350,500,650,750,750,0,450,0,25000)
     private val skinBodies = intArrayOf(
         Color.rgb(29,174,128), Color.rgb(55,145,220), Color.rgb(219,153,42), Color.rgb(139,87,198), Color.rgb(211,76,57),
-        Color.rgb(95,48,145), Color.rgb(34,57,104), Color.rgb(22,51,132), Color.rgb(238,239,244), Color.rgb(214,174,60), Color.rgb(39,44,55), Color.rgb(26,42,67), Color.rgb(238,105,24)
+        Color.rgb(95,48,145), Color.rgb(107,67,35), Color.rgb(22,51,132), Color.rgb(238,239,244), Color.rgb(214,174,60), Color.rgb(39,44,55), Color.rgb(26,42,67), Color.rgb(238,105,24)
     )
     private val skinCaps = intArrayOf(
         Color.rgb(238,91,67), Color.rgb(80,224,245), Color.rgb(255,217,90), Color.rgb(218,161,255), Color.rgb(70,42,45),
-        Color.rgb(55,186,91), Color.rgb(205,54,64), Color.rgb(165,20,47), Color.rgb(232,232,240), Color.rgb(255,224,111), Color.rgb(244,119,38), Color.rgb(66,232,255), Color.rgb(255,176,35)
+        Color.rgb(55,186,91), Color.rgb(220,154,54), Color.rgb(165,20,47), Color.rgb(232,232,240), Color.rgb(255,224,111), Color.rgb(244,119,38), Color.rgb(66,232,255), Color.rgb(255,176,35)
     )
     private val skinAccents = intArrayOf(
         Color.TRANSPARENT, Color.WHITE, Color.WHITE, Color.rgb(225,193,255), Color.rgb(255,203,69),
-        Color.rgb(65,207,93), Color.rgb(255,207,65), Color.rgb(170,24,51), Color.rgb(229,190,69), Color.rgb(255,238,168), Color.rgb(243,120,40), Color.rgb(115,248,255), Color.rgb(255,224,112)
+        Color.rgb(65,207,93), Color.rgb(232,196,116), Color.rgb(170,24,51), Color.rgb(229,190,69), Color.rgb(255,238,168), Color.rgb(243,120,40), Color.rgb(115,248,255), Color.rgb(255,224,112)
     )
     private var sw = 1f
     private var sh = 1f
@@ -311,6 +311,7 @@ class EarthRescueView(context: Context) : View(context) {
             val gap=if(endlessMode) 0f else when {
                 level==1 && endX==0f -> 0f
                 level==1 && endX>0f && endX<900f -> 112f
+                level==1 && endX>=900f && segmentIndex%4==0 -> 105f
                 level==2 && endX>650f && random.nextFloat()<.14f -> 92f
                 endX>650f && random.nextFloat()<(.075f+level*.006f) -> (58f+level*3f)
                 else -> 0f
@@ -328,13 +329,14 @@ class EarthRescueView(context: Context) : View(context) {
             }
             var cx=start+75f
             while(cx<start+width-30f) {
-                if(random.nextFloat()<.70f) pickups.add(PickupItem(cx,y-55f-random.nextFloat()*35f,Pickup.COIN))
+                if(random.nextFloat()<(if(level==1) .38f else .42f)) pickups.add(PickupItem(cx,y-55f-random.nextFloat()*35f,Pickup.COIN))
                 if(random.nextFloat()<(.12f+level*.012f)) pickups.add(PickupItem(cx+22f,y-105f,Pickup.CRYSTAL))
-                cx+=62f
+                cx+=if(level==1) 92f else 82f
             }
             if(endX>420f) {
                 val spawnChance=when(level) { 1 -> .08f; 2 -> .30f; else -> (.36f+level*.019f).coerceAtMost(.88f) }
-                if(random.nextFloat()<spawnChance || (level>=3 && segmentIndex==2)) {
+                val tutorialEnemy=level==1 && (segmentIndex==1 || segmentIndex==5 || segmentIndex==9)
+                if(random.nextFloat()<spawnChance || tutorialEnemy || (level>=3 && segmentIndex==2)) {
                     val kind=when(chapter) {
                         0 -> when { random.nextFloat()<.18f -> EnemyType.FLYER; random.nextFloat()<.30f -> EnemyType.WALKER; else -> EnemyType.BLOB }
                         1 -> if(random.nextFloat()<.22f) EnemyType.FLYING_SHOOTER else EnemyType.SCORPION
@@ -511,7 +513,7 @@ class EarthRescueView(context: Context) : View(context) {
         jumpBuffer=(jumpBuffer-dt).coerceAtLeast(0f)
         if(jumpBuffer>0f && grounded) {
             vy=-900f; grounded=false; jumpBuffer=0f
-            tone.startTone(ToneGenerator.TONE_PROP_BEEP,55)
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP2,42)
         }
         vy=(vy+1900f*dt).coerceAtMost(1150f)
         val wasGrounded=grounded
@@ -567,7 +569,7 @@ class EarthRescueView(context: Context) : View(context) {
             if(!item.taken && RectF(item.x-20f,item.y-20f,item.x+20f,item.y+20f).intersect(hero)) {
                 item.taken=true
                 when(item.kind) {
-                    Pickup.COIN -> { score+=10; coins++; prefs.edit().putInt("coins",coins).putStringSet("owned_skins",ownedSkins.toSet()).apply(); tone.startTone(ToneGenerator.TONE_PROP_ACK,65); repeat(7){particles.add(Particle(item.x,item.y,random.nextFloat()*260-130f,-random.nextFloat()*260,0.45f,Color.YELLOW))} }
+                    Pickup.COIN -> { score+=10; if(random.nextFloat()<.55f) coins++; prefs.edit().putInt("coins",coins).putStringSet("owned_skins",ownedSkins.toSet()).apply(); tone.startTone(ToneGenerator.TONE_PROP_ACK,45); repeat(7){particles.add(Particle(item.x,item.y,random.nextFloat()*260-130f,-random.nextFloat()*260,0.45f,Color.YELLOW))} }
                     Pickup.CRYSTAL -> { crystals++; score+=25; missionMessage="بلور پاکسازی جمع شد!"; missionMessageTime=1.5f; tone.startTone(ToneGenerator.TONE_PROP_ACK,90); repeat(10){particles.add(Particle(item.x,item.y,random.nextFloat()*300-150f,-random.nextFloat()*300,0.55f,Color.CYAN))} }
                     Pickup.HEART -> { lives=(lives+1).coerceAtMost(5); tone.startTone(ToneGenerator.TONE_PROP_ACK,90) }
                     Pickup.SHIELD -> { shield=8f; tone.startTone(ToneGenerator.TONE_PROP_BEEP2,100) }
@@ -789,9 +791,13 @@ class EarthRescueView(context: Context) : View(context) {
         if(shield>0f) { p.color=Color.argb(75,80,224,255); c.drawCircle(x,y-20f,55f,p); p.color=Color.CYAN; p.style=Paint.Style.STROKE; p.strokeWidth=3f; c.drawCircle(x,y-20f,55f,p); p.style=Paint.Style.FILL }
         // Distinct silhouettes: hero/king capes, ninja scarf and Joker hair.
         when(selectedSkin) {
-            6,9 -> {
+            9 -> {
                 val cape=Path(); cape.moveTo(x-18f,y-42f); cape.lineTo(x-36f,y+13f); cape.lineTo(x+34f,y+13f); cape.lineTo(x+17f,y-42f); cape.close()
-                p.color=if(selectedSkin==9) Color.rgb(174,34,48) else Color.rgb(197,45,57); c.drawPath(cape,p)
+                p.color=Color.rgb(174,34,48); c.drawPath(cape,p)
+            }
+            6 -> {
+                val shield=Path(); shield.moveTo(x-27f,y-42f); shield.lineTo(x-43f,y-30f); shield.lineTo(x-40f,y+2f); shield.lineTo(x-24f,y+12f); shield.lineTo(x-20f,y-18f); shield.close()
+                p.color=Color.rgb(92,111,128); c.drawPath(shield,p)
             }
             11 -> {
                 p.color=Color.argb(130,70,230,255); c.drawCircle(x,y-37f,42f,p)
@@ -825,8 +831,12 @@ class EarthRescueView(context: Context) : View(context) {
             c.drawRoundRect(x-25f,y-44f,x+24f,y+2f,11f,11f,p); p.style=Paint.Style.FILL
             text(c,"7",x,y-17f,13f,Color.rgb(203,155,42))
         } else if(selectedSkin==6) {
-            val star=Path(); star.moveTo(x,y-37f); star.lineTo(x+7f,y-24f); star.lineTo(x+21f,y-23f); star.lineTo(x+10f,y-14f); star.lineTo(x+14f,y-1f); star.lineTo(x,y-9f); star.lineTo(x-14f,y-1f); star.lineTo(x-10f,y-14f); star.lineTo(x-21f,y-23f); star.lineTo(x-7f,y-24f); star.close()
-            p.color=Color.YELLOW; c.drawPath(star,p)
+            // Warrior armor: bronze chest plate, shoulder guards and a diagonal sword.
+            p.color=Color.rgb(211,166,82)
+            val armor=Path(); armor.moveTo(x-15f,y-41f); armor.lineTo(x+15f,y-41f); armor.lineTo(x+21f,y-8f); armor.lineTo(x,y+1f); armor.lineTo(x-21f,y-8f); armor.close(); c.drawPath(armor,p)
+            p.color=Color.rgb(75,91,111); c.drawCircle(x-23f,y-35f,9f,p); c.drawCircle(x+23f,y-35f,9f,p)
+            p.color=Color.rgb(232,222,196); p.strokeWidth=5f; p.strokeCap=Paint.Cap.ROUND; c.drawLine(x+19f,y-34f,x+37f,y-69f,p); p.strokeWidth=1f; p.strokeCap=Paint.Cap.BUTT
+            p.color=Color.rgb(120,72,37); c.drawLine(x+12f,y-31f,x+25f,y-25f,p)
         } else if(accent!=Color.TRANSPARENT) {
             p.color=accent; c.drawCircle(x,y-23f,6f,p)
         }
