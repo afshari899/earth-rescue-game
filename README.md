@@ -1,20 +1,26 @@
-# Earth Rescue — نجات زمین
+# افق‌نورد | Ofogh Navard
 
-An original offline 2D side-scrolling platform adventure for Android, built with Kotlin and Canvas.
+یک بازی اکشن سکوبازی دوبعدی و آفلاین برای اندروید، با طراحی و کدنویسی اختصاصی Kotlin و Android Canvas.
 
-## Current prototype features
-- Landscape platform-game controls: left, right and jump.
-- Five themed worlds with different palettes and scenery.
-- Platforms, gaps, collectible coins, health pickups, temporary shields and roaming enemies.
-- Stomp enemies, lives, score, local best score and saved unlocked stages.
-- Main menu, stage selection, pause, win and game-over screens.
-- Simple synthesized game feedback tones; no network connection or ads.
+## محتوای بازی
+- کمپین داستانی شامل ۲۵ مرحله در ۵ جهان با حال‌وهوای متفاوت: جنگل، بیابان، کوهستان یخی، شهر و جزایر آسمانی.
+- مسیرهای سکویی، شکاف‌ها و پرش‌ها با چیدمان متغیر، سکه‌ها و بلورهای قابل جمع‌آوری.
+- چند نوع دشمن زمینی و پرنده؛ بعضی دشمن‌ها به سمت بازیکن تیراندازی می‌کنند و برخی مقاوم‌ترند.
+- سه جان اولیه، قلب بازیابی، سپر موقت و سیستم امتیاز و رکورد.
+- مأموریت جمع‌آوری بلورها و پاداش تکمیل مرحله.
+- حالت بی‌پایان با افزایش تدریجی سختی، رکورد جداگانه و نقشه‌ای که هنگام پیشروی گسترش پیدا می‌کند.
+- فروشگاه ۱۲ اسکین با خرید سکه‌ای؛ اسکین پادشاه پس از تکمیل هر ۲۵ مرحله و اسکین کمیاب شبح آذرخش با رسیدن به ۵۰٬۰۰۰ امتیاز در یک دور حالت بی‌پایان باز می‌شود.
+- ذخیره محلی سکه‌ها، رکوردها، مراحل بازشده و اسکین‌های خریداری‌شده.
+- کنترل لمسی حرکت و پرش، توقف بازی و بازگشت مستقیم به منوی اصلی.
 
-## Build
-Android Studio, JDK 17 and Android SDK 35. Run `gradle assembleDebug` or `gradle assembleRelease`.
+## ساخت
+Android Studio، JDK 17 و Android SDK 35. فرمان‌های ساخت:
+`gradle assembleDebug` یا `gradle assembleRelease`.
 
-## Privacy
-Designed for offline play. The app requests no internet, location, contacts or storage permissions. Progress is stored locally.
+## حریم خصوصی
+بازی برای اجرای آفلاین طراحی شده است. در Manifest فعلی هیچ مجوز اینترنت، مکان، مخاطبین یا حافظه درخواست نشده و پیشرفت بازی فقط به‌صورت محلی ذخیره می‌شود.
 
-## Before store submission
-This is an evolving prototype, not a finished store release. Test gameplay on several real Android devices, add and verify original production-quality artwork/audio, complete the store's content and privacy declarations, provide a signed release build using a private upload key, and prepare original screenshots and store listing text. Store acceptance is determined by the store review.
+## پیش از ارسال به مایکت
+این نسخه هنوز باید روی چند گوشی واقعی با اندازه صفحه و نسخه‌های مختلف اندروید آزمایش شود. برای انتشار عمومی باید APK با کلید امضای خصوصی ناشر امضا شود؛ APK ساخته‌شده با امضای Debug فقط برای تست داخلی است. همچنین باید آیکون اختصاصی، حداقل سه اسکرین‌شات واقعی از بازی، توضیحات دقیق فارسی، اطلاعات تماس و سایر موارد پنل توسعه‌دهندگان تکمیل شوند.
+
+**نکته مالکیت محتوا:** اسکین‌های فوتبالی صرفاً لباس‌های کارتونی و بدون نشان رسمی باشگاه یا تصویر چهره هستند؛ بااین‌حال نام اشخاص شناخته‌شده مانند «مسی» و «رونالدو» ممکن است مشمول حقوق مالکیت یا نیازمند مجوز باشد. پیش از انتشار عمومی، مجوز استفاده از نام‌ها را بررسی کنید یا نام‌های عمومی و غیرشخصی جایگزین کنید. هیچ تأییدیه‌ای از مایکت برای این بازی دریافت نشده است.
