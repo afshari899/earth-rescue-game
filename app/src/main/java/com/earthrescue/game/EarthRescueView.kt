@@ -122,7 +122,7 @@ class EarthRescueView(context: Context) : View(context) {
 
     private fun drawBackground(c: Canvas) {
         val idx=chapterIndex()
-        val night=level%2==0
+        val night=if(endlessMode) (endlessSegments/9)%2==1 else level%2==0
         val top=if(night) Color.rgb(12,20,48) else sky[idx]
         val bottom=if(night) Color.rgb(35,42,82) else Color.rgb(19,42,76)
         val shader=LinearGradient(0f,0f,0f,sh,top,bottom,Shader.TileMode.CLAMP)
@@ -349,7 +349,7 @@ class EarthRescueView(context: Context) : View(context) {
         val shooter=type==EnemyType.SCORPION || type==EnemyType.DRONE || type==EnemyType.SENTINEL || type==EnemyType.FLYING_SHOOTER
         val cooldown=if(shooter) 1.2f+random.nextFloat()*1.1f else 99f
         val flying=type==EnemyType.FLYER || type==EnemyType.FLYING_SHOOTER
-        val flightY=floorY-105f-random.nextFloat()*35f
+        val flightY=floorY-78f-random.nextFloat()*20f
         return Enemy(x,if(flying) flightY else floorY,direction,type,hp,cooldown,true,flying,flightY)
     }
 
@@ -561,7 +561,7 @@ class EarthRescueView(context: Context) : View(context) {
                         }*(if(endlessMode) endlessDifficulty() else 1f)
                         val horizontal=if(dx>=0f) 1f else -1f
                         val vertical=(dy/dx.absoluteValue.coerceAtLeast(1f)*speed).coerceIn(-190f,190f)
-                        enemyBullets.add(EnemyBullet(e.x,e.y-38f,horizontal*speed,vertical))
+                        enemyBullets.add(EnemyBullet(e.x,if(e.flying) e.y+8f else e.y-38f,horizontal*speed,vertical))
                         if(e.type==EnemyType.SENTINEL) enemyBullets.add(EnemyBullet(e.x,e.y-55f,horizontal*(speed*.88f),vertical-35f))
                         e.attackCooldown=when(e.type) {
                             EnemyType.SCORPION -> 2.2f
@@ -600,7 +600,7 @@ class EarthRescueView(context: Context) : View(context) {
         }
         bullets.forEach { b ->
             b.x+=b.vx*dt; b.life-=dt
-            enemies.firstOrNull { it.alive && abs(it.x-b.x)<29f && abs((if(it.flying) it.y else it.y-28f)-b.y)<36f }?.let { hit ->
+            enemies.firstOrNull { it.alive && abs(it.x-b.x)<29f && abs((if(it.flying) it.y else it.y-28f)-b.y)<43f }?.let { hit ->
                 defeatEnemy(hit,45)
             b.life=0f
             }
@@ -886,7 +886,7 @@ class EarthRescueView(context: Context) : View(context) {
                         else for(i in skinNames.indices) if(hit("skin$i",x,y)) buyOrSelectSkin(i)
                     }
                     Screen.PAUSE -> if(hit("primary",x,y)) { screen=Screen.PLAY; lastFrame=SystemClock.elapsedRealtime() } else if(hit("secondary",x,y)) screen=Screen.MENU
-                    Screen.WIN -> if(hit("primary",x,y)) startGame((level+1).coerceAtMost(25)) else if(hit("secondary",x,y)) screen=Screen.LEVELS
+                    Screen.WIN -> if(hit("primary",x,y)) { if(level<25) startGame(level+1) else screen=Screen.LEVELS } else if(hit("secondary",x,y)) screen=Screen.LEVELS
                     Screen.OVER -> if(hit("primary",x,y)) { if(endlessMode) startEndless() else startGame(level) } else if(hit("secondary",x,y)) { endlessMode=false; screen=Screen.MENU }
                     else -> Unit
                 }
