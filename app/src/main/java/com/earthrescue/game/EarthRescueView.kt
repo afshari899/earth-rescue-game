@@ -30,6 +30,8 @@ class EarthRescueView(context: Context) : View(context) {
     private var musicTrack: AudioTrack? = null
     private var musicReady = false
     private var musicMode = ""
+    private var musicVolumeLevel = prefs.getInt("music_volume_level", 2).coerceIn(0, 3)
+    private var soundEffectsEnabled = prefs.getBoolean("sound_effects_enabled", true)
     private var hostInForeground = true
     private var endlessMode = false
     private var endlessSegments = 0
@@ -37,7 +39,7 @@ class EarthRescueView(context: Context) : View(context) {
     private var endlessBest = prefs.getInt("endless_best", 0)
     private var selectedSkin = prefs.getInt("selected_skin", 0).coerceIn(0, 12)
     private val orangeFlameUnlockScore = 25000
-    private val endlessSkinUnlockScore = 100000
+    private val endlessSkinUnlockScore = 70000
     private var ownedSkins = (prefs.getStringSet("owned_skins", setOf<String>("0")) ?: setOf<String>("0")).toMutableSet().apply {
         // Migrate old saves: the former 80k unlock no longer bypasses the new 100k challenge.
         if (endlessBest < orangeFlameUnlockScore) remove("12")
@@ -288,12 +290,30 @@ class EarthRescueView(context: Context) : View(context) {
             val track=AudioTrack(AudioManager.STREAM_MUSIC,sampleRate,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT,pcm.size*2,AudioTrack.MODE_STATIC)
             track.write(pcm,0,pcm.size)
             track.setLoopPoints(0,pcm.size,-1)
-            track.setVolume(if(nextMode=="boss") 0.22f else if(nextMode=="menu") 0.18f else 0.24f)
+            track.setVolume(currentMusicVolume())
             musicTrack=track
             musicReady=true
             musicMode=nextMode
             track.play()
         }
+    }
+
+    private fun currentMusicVolume(): Float = floatArrayOf(0f, 0.10f, 0.18f, 0.28f)[musicVolumeLevel]
+
+    private fun playSfx(toneType: Int, durationMs: Int) {
+        if (soundEffectsEnabled) runCatching { tone.startTone(toneType, durationMs) }
+    }
+
+    private fun cycleMusicVolume() {
+        musicVolumeLevel = (musicVolumeLevel + 1) % 4
+        prefs.edit().putInt("music_volume_level", musicVolumeLevel).apply()
+        runCatching { musicTrack?.setVolume(currentMusicVolume()) }
+    }
+
+    private fun toggleSoundEffects() {
+        soundEffectsEnabled = !soundEffectsEnabled
+        prefs.edit().putBoolean("sound_effects_enabled", soundEffectsEnabled).apply()
+        if (!soundEffectsEnabled) runCatching { tone.stopTone() }
     }
 
     private fun stopMusic() {
@@ -319,7 +339,7 @@ class EarthRescueView(context: Context) : View(context) {
         if(index !in skinNames.indices) return
         val key=index.toString()
         if(index==11 && "11" !in ownedSkins) {
-            missionMessage="برای باز کردن شبح آذرخش، در یک دور بی‌پایان به ۱۰۰٬۰۰۰ امتیاز برس!"
+            missionMessage="برای باز کردن شبح آذرخش، در یک دور بی‌پایان به ۷۰٬۰۰۰ امتیاز برس!"
             missionMessageTime=2.8f
             return
         }
@@ -489,7 +509,7 @@ class EarthRescueView(context: Context) : View(context) {
             missionMessageTime=1.4f
         }
         repeat(7) { particles.add(Particle(enemy.x,enemy.y-25f,random.nextFloat()*240f-120f,-random.nextFloat()*230f,.45f,Color.YELLOW)) }
-        tone.startTone(ToneGenerator.TONE_PROP_ACK,80)
+        playSfx(ToneGenerator.TONE_PROP_ACK,80)
     }
 
     private fun startGame(n: Int) {
@@ -578,7 +598,7 @@ class EarthRescueView(context: Context) : View(context) {
         jumpBuffer=(jumpBuffer-dt).coerceAtLeast(0f)
         if(jumpBuffer>0f && grounded) {
             vy=-900f; grounded=false; jumpBuffer=0f
-            tone.startTone(ToneGenerator.TONE_PROP_BEEP2,65)
+            playSfx(ToneGenerator.TONE_PROP_BEEP2,65)
         }
         vy=(vy+1900f*dt).coerceAtMost(1150f)
         val wasGrounded=grounded
@@ -619,7 +639,7 @@ class EarthRescueView(context: Context) : View(context) {
         if(py>sh+100f) {
             // Falling into a pit always costs exactly one life, even during the post-hit blink window.
             lives--
-            tone.startTone(ToneGenerator.TONE_PROP_NACK,150)
+            playSfx(ToneGenerator.TONE_PROP_NACK,150)
             if(lives<=0) {
                 screen=Screen.OVER
                 prefs.edit().putInt("coins",coins).putInt("endless_best",endlessBest).apply()
@@ -634,10 +654,10 @@ class EarthRescueView(context: Context) : View(context) {
             if(!item.taken && RectF(item.x-20f,item.y-20f,item.x+20f,item.y+20f).intersect(hero)) {
                 item.taken=true
                 when(item.kind) {
-                    Pickup.COIN -> { score+=10; if(random.nextFloat()<.55f) coins++; prefs.edit().putInt("coins",coins).putStringSet("owned_skins",ownedSkins.toSet()).apply(); tone.startTone(ToneGenerator.TONE_PROP_ACK,45); repeat(7){particles.add(Particle(item.x,item.y,random.nextFloat()*260-130f,-random.nextFloat()*260,0.45f,Color.YELLOW))} }
-                    Pickup.CRYSTAL -> { crystals++; score+=25; missionMessage="بلور پاکسازی جمع شد!"; missionMessageTime=1.5f; tone.startTone(ToneGenerator.TONE_PROP_ACK,90); repeat(10){particles.add(Particle(item.x,item.y,random.nextFloat()*300-150f,-random.nextFloat()*300,0.55f,Color.CYAN))} }
-                    Pickup.HEART -> { lives=(lives+1).coerceAtMost(5); tone.startTone(ToneGenerator.TONE_PROP_ACK,90) }
-                    Pickup.SHIELD -> { shield=8f; tone.startTone(ToneGenerator.TONE_PROP_BEEP2,100) }
+                    Pickup.COIN -> { score+=10; if(random.nextFloat()<.55f) coins++; prefs.edit().putInt("coins",coins).putStringSet("owned_skins",ownedSkins.toSet()).apply(); playSfx(ToneGenerator.TONE_PROP_ACK,45); repeat(7){particles.add(Particle(item.x,item.y,random.nextFloat()*260-130f,-random.nextFloat()*260,0.45f,Color.YELLOW))} }
+                    Pickup.CRYSTAL -> { crystals++; score+=25; missionMessage="بلور پاکسازی جمع شد!"; missionMessageTime=1.5f; playSfx(ToneGenerator.TONE_PROP_ACK,90); repeat(10){particles.add(Particle(item.x,item.y,random.nextFloat()*300-150f,-random.nextFloat()*300,0.55f,Color.CYAN))} }
+                    Pickup.HEART -> { lives=(lives+1).coerceAtMost(5); playSfx(ToneGenerator.TONE_PROP_ACK,90) }
+                    Pickup.SHIELD -> { shield=8f; playSfx(ToneGenerator.TONE_PROP_BEEP2,100) }
                 }
             }
         }
@@ -750,7 +770,7 @@ class EarthRescueView(context: Context) : View(context) {
         if(shootCooldown<=0f && target!=null) {
             bullets.add(Bullet(px+facing*34f,py-42f,facing*(900f+level*18f)))
             shootCooldown=if(isBoss(target.type)) 0.52f else 0.72f+random.nextFloat()*0.25f
-            tone.startTone(ToneGenerator.TONE_PROP_BEEP,35)
+            playSfx(ToneGenerator.TONE_PROP_BEEP,35)
         }
         bullets.forEach { b ->
             val oldBulletX=b.x
@@ -823,7 +843,7 @@ class EarthRescueView(context: Context) : View(context) {
     private fun hurt() {
         if(invulnerable>0f || shield>0f) return
         lives--; invulnerable=1.8f; vy=-360f
-        tone.startTone(ToneGenerator.TONE_PROP_NACK,150)
+        playSfx(ToneGenerator.TONE_PROP_NACK,150)
         if(lives<=0) { screen=Screen.OVER; prefs.edit().putInt("coins",coins).apply() }
     }
 
@@ -1140,13 +1160,35 @@ class EarthRescueView(context: Context) : View(context) {
     }
 
     private fun drawMenu(c:Canvas) {
-        text(c,"آذرخش: نبرد بی‌پایان",sw/2f,sh*.16f,48f,Color.rgb(160,255,207))
-        text(c,"ماجراجویی اکشن در پنج جهان",sw/2f,sh*.26f,24f)
+        // Compact settings panel in the upper-left corner.
+        val settings = RectF(sw*.02f, sh*.035f, sw*.235f, sh*.235f)
+        round(c, settings, 16f, Color.argb(205, 9, 32, 54))
+        text(c, "تنظیم صدا", settings.centerX(), sh*.078f, 16f, Color.rgb(170,245,255))
+        val music = RectF(sw*.035f, sh*.095f, sw*.22f, sh*.15f)
+        round(c, music, 9f, Color.argb(225,35,86,111))
+        val volumeLabel = arrayOf("خاموش", "کم", "متوسط", "زیاد")[musicVolumeLevel]
+        text(c, "موسیقی: $volumeLabel", music.centerX(), music.centerY()+5f, 14f)
+        buttons["musicVolume"] = music
+        val effects = RectF(sw*.035f, sh*.165f, sw*.22f, sh*.22f)
+        round(c, effects, 9f, Color.argb(225,35,86,111))
+        text(c, "افکت‌ها: "+if(soundEffectsEnabled) "روشن" else "خاموش", effects.centerX(), effects.centerY()+5f, 14f)
+        buttons["soundEffects"] = effects
+
+        // Player stats panel in the upper-right corner.
+        val stats = RectF(sw*.765f, sh*.035f, sw*.98f, sh*.235f)
+        round(c, stats, 16f, Color.argb(205, 9, 32, 54))
+        text(c, "آمار بازیکن", stats.centerX(), sh*.078f, 16f, Color.rgb(255,224,145))
+        text(c, "رکورد بی‌پایان: $endlessBest", stats.centerX(), sh*.12f, 13f)
+        text(c, "رکورد داستان: $best", stats.centerX(), sh*.16f, 13f)
+        text(c, "سکه: $coins   •   مراحل باز: $unlocked/25", stats.centerX(), sh*.20f, 12f)
+
+        text(c,"آخرین نگهبان",sw/2f,sh*.16f,48f,Color.rgb(160,255,207))
+        text(c,"ماجراجویی در پنج جهان",sw/2f,sh*.26f,24f)
         val b=RectF(sw*.29f,sh*.32f,sw*.71f,sh*.43f); round(c,b,22f,Color.rgb(34,190,137)); text(c,"شروع داستان",sw/2f,sh*.395f,26f,Color.rgb(8,48,48)); buttons["start"]=b
         val l=RectF(sw*.29f,sh*.45f,sw*.71f,sh*.56f); round(c,l,22f,Color.argb(220,255,255,255)); text(c,"انتخاب فصل‌ها",sw/2f,sh*.525f,25f,Color.rgb(20,54,75)); buttons["levels"]=l
         val endless=RectF(sw*.29f,sh*.58f,sw*.71f,sh*.69f); round(c,endless,22f,Color.rgb(80,151,225)); text(c,"حالت بی‌پایان",sw/2f,sh*.655f,26f,Color.WHITE); buttons["endless"]=endless
         val shop=RectF(sw*.29f,sh*.71f,sw*.71f,sh*.82f); round(c,shop,22f,Color.rgb(244,190,70)); text(c,"فروشگاه اسکین",sw/2f,sh*.785f,25f,Color.rgb(54,39,12)); buttons["shop"]=shop
-        text(c,"شعله نارنجی: ۲۵٬۰۰۰  •  شبح آذرخش: ۱۰۰٬۰۰۰ امتیاز",sw/2f,sh*.88f,16f,Color.rgb(150,240,255))
+        text(c,"شعله نارنجی: ۲۵٬۰۰۰  •  شبح آذرخش: ۷۰٬۰۰۰ امتیاز",sw/2f,sh*.88f,16f,Color.rgb(150,240,255))
         text(c,"رکورد بی‌پایان: $endlessBest   •   سکه‌ها: $coins",sw/2f,sh*.945f,19f)
     }
 
@@ -1169,7 +1211,7 @@ class EarthRescueView(context: Context) : View(context) {
                 selected -> "انتخاب شده"
                 i==9 && !campaignComplete -> "پایان ۲۵ مرحله"
                 i==12 && "12" !in ownedSkins -> "بی‌پایان: ۲۵٬۰۰۰ امتیاز"
-                i==11 && "11" !in ownedSkins -> "بی‌پایان: ۱۰۰٬۰۰۰ امتیاز"
+                i==11 && "11" !in ownedSkins -> "بی‌پایان: ۷۰٬۰۰۰ امتیاز"
                 owned -> "انتخاب اسکین"
                 else -> if(skinPrices[i]>0) "قیمت: "+skinPrices[i]+" سکه" else "رایگان"
             }
@@ -1251,7 +1293,7 @@ class EarthRescueView(context: Context) : View(context) {
                     return true
                 }
                 when(screen) {
-                    Screen.MENU -> if(hit("start",x,y)) startGame(1) else if(hit("levels",x,y)) screen=Screen.LEVELS else if(hit("endless",x,y)) startEndless() else if(hit("shop",x,y)) screen=Screen.SHOP
+                    Screen.MENU -> if(hit("musicVolume",x,y)) cycleMusicVolume() else if(hit("soundEffects",x,y)) toggleSoundEffects() else if(hit("start",x,y)) startGame(1) else if(hit("levels",x,y)) screen=Screen.LEVELS else if(hit("endless",x,y)) startEndless() else if(hit("shop",x,y)) screen=Screen.SHOP
                     Screen.LEVELS -> {
                         if(hit("back",x,y)) screen=Screen.MENU
                         else for(i in 1..25) if(hit("level$i",x,y) && i<=unlocked) startGame(i)
