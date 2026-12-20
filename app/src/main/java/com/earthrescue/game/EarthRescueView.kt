@@ -37,8 +37,20 @@ class EarthRescueView(context: Context) : View(context) {
     private var selectedSkin = prefs.getInt("selected_skin", 0).coerceIn(0, 12)
     private val orangeFlameUnlockScore = 25000
     private val endlessSkinUnlockScore = 100000
-    private var ownedSkins = (prefs.getStringSet("owned_skins", setOf("0")) ?: setOf("0")).toMutableSet()
+    private var ownedSkins = (prefs.getStringSet("owned_skins", setOf("0")) ?: setOf("0")).toMutableSet().apply {
+        // Migrate old saves: the former 80k unlock no longer bypasses the new 100k challenge.
+        if (endlessBest < orangeFlameUnlockScore) remove("12")
+        if (endlessBest < endlessSkinUnlockScore) remove("11")
+    }
     private var campaignComplete = prefs.getBoolean("campaign_complete", false)
+
+    init {
+        if (selectedSkin !in ownedSkins && !(selectedSkin == 9 && campaignComplete)) {
+            selectedSkin = 0
+            prefs.edit().putInt("selected_skin", 0).apply()
+        }
+        prefs.edit().putStringSet("owned_skins", ownedSkins.toSet()).apply()
+    }
     private val skinNames = arrayOf(
         "سبز پیش‌فرض", "آبی یخی", "طلایی", "بنفش", "آتشین",
         "شوخ‌طبع", "جنگجوی سپردار", "پیراهن سرمه‌ای", "پیراهن سپید", "پادشاه", "نینجا", "شبح آذرخش", "شعله نارنجی"
