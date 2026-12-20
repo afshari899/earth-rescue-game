@@ -38,7 +38,7 @@ class EarthRescueView(context: Context) : View(context) {
     private var selectedSkin = prefs.getInt("selected_skin", 0).coerceIn(0, 12)
     private val orangeFlameUnlockScore = 25000
     private val endlessSkinUnlockScore = 100000
-    private var ownedSkins = (prefs.getStringSet("owned_skins", setOf<String>("0")) ?: setOf("0")).toMutableSet().apply {
+    private var ownedSkins = (prefs.getStringSet("owned_skins", setOf<String>("0")) ?: setOf<String>("0")).toMutableSet().apply {
         // Migrate old saves: the former 80k unlock no longer bypasses the new 100k challenge.
         if (endlessBest < orangeFlameUnlockScore) remove("12")
         if (endlessBest < endlessSkinUnlockScore) remove("11")
