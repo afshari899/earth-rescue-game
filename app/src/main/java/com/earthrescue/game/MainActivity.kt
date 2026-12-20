@@ -6,6 +6,7 @@ import android.view.View
 import android.view.WindowManager
 
 class MainActivity : Activity() {
+    private var gameView: EarthRescueView? = null
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -18,6 +19,23 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         )
-        setContentView(EarthRescueView(this))
+        gameView = EarthRescueView(this)
+        setContentView(gameView)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        gameView?.onHostResume()
+    }
+
+    override fun onPause() {
+        gameView?.onHostPause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        gameView?.onHostPause()
+        gameView = null
+        super.onDestroy()
     }
 }
