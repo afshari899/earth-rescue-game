@@ -46,12 +46,25 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle assembleRelease
-      - name: Upload APK artifact (7 days)
+        run: |
+          if [ "$HAS_PRIVATE_RELEASE_KEY" = "true" ]; then
+            gradle assembleRelease
+          else
+            gradle assembleDebug
+          fi
+      - name: Upload signed release APK (7 days)
+        if: env.HAS_PRIVATE_RELEASE_KEY == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: ofogh-navard-v1.7.2-apk
+          name: ofogh-navard-v1.7.2-release-apk
           path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 7
+      - name: Upload debug test APK (7 days)
+        if: env.HAS_PRIVATE_RELEASE_KEY != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ofogh-navard-v1.7.2-debug-test
+          path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 7
       - name: Create versioned GitHub Release
         if: github.ref == 'refs/heads/main' && env.HAS_PRIVATE_RELEASE_KEY == 'true'
