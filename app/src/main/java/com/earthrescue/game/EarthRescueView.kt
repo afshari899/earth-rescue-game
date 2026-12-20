@@ -46,7 +46,7 @@ class EarthRescueView(context: Context) : View(context) {
     private var campaignComplete = prefs.getBoolean("campaign_complete", false)
 
     init {
-        if (selectedSkin !in ownedSkins && !(selectedSkin == 9 && campaignComplete)) {
+        if (selectedSkin.toString() !in ownedSkins && !(selectedSkin == 9 && campaignComplete)) {
             selectedSkin = 0
             prefs.edit().putInt("selected_skin", 0).apply()
         }
