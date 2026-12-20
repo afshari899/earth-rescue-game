@@ -30,6 +30,7 @@ class EarthRescueView(context: Context) : View(context) {
     private var musicTrack: AudioTrack? = null
     private var musicReady = false
     private var musicMode = ""
+    private var hostInForeground = true
     private var endlessMode = false
     private var endlessSegments = 0
     private var endlessScoreRemainder = 0f
@@ -37,7 +38,7 @@ class EarthRescueView(context: Context) : View(context) {
     private var selectedSkin = prefs.getInt("selected_skin", 0).coerceIn(0, 12)
     private val orangeFlameUnlockScore = 25000
     private val endlessSkinUnlockScore = 100000
-    private var ownedSkins = (prefs.getStringSet("owned_skins", setOf("0")) ?: setOf("0")).toMutableSet().apply {
+    private var ownedSkins = (prefs.getStringSet("owned_skins", setOf<String>("0")) ?: setOf("0")).toMutableSet().apply {
         // Migrate old saves: the former 80k unlock no longer bypasses the new 100k challenge.
         if (endlessBest < orangeFlameUnlockScore) remove("12")
         if (endlessBest < endlessSkinUnlockScore) remove("11")
@@ -243,12 +244,16 @@ class EarthRescueView(context: Context) : View(context) {
     }
 
     private fun ensureMusic() {
-        // Music is gameplay-only: menus, shop, pause and result dialogs stay silent.
-        if (screen != Screen.PLAY) {
+        // Menu and skin shop have music; leaving the app always stops playback.
+        if (!hostInForeground || screen == Screen.PAUSE || screen == Screen.WIN || screen == Screen.OVER) {
             if (musicTrack != null || musicReady) stopMusic()
             return
         }
-        val nextMode = if (!endlessMode && enemies.any { it.alive && isBoss(it.type) && abs(it.x-px)<900f }) "boss" else "game"
+        val nextMode = when {
+            screen == Screen.PLAY && !endlessMode && enemies.any { it.alive && isBoss(it.type) && abs(it.x-px)<900f } -> "boss"
+            screen == Screen.PLAY -> "game"
+            else -> "menu"
+        }
         if(musicReady && musicMode==nextMode) {
             if(musicTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) runCatching { musicTrack?.play() }
             return
@@ -297,6 +302,17 @@ class EarthRescueView(context: Context) : View(context) {
         musicTrack=null
         musicReady=false
         musicMode=""
+    }
+
+    fun onHostPause() {
+        hostInForeground = false
+        stopMusic()
+    }
+
+    fun onHostResume() {
+        hostInForeground = true
+        invalidate()
+        ensureMusic()
     }
 
     private fun buyOrSelectSkin(index: Int) {
